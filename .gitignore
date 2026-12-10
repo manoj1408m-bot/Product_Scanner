@@ -1,0 +1,35 @@
+# Environment & Secrets (NEVER commit real API keys; .env.example stays tracked)
+.env
+backend/.env
+frontend/.env
+*.env
+!.env.example
+
+# Python Virtual Environments & Cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+
+# SQLite Databases & Runtime Storage
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+backend/storage/
+backend/test_storage*/
+
+# Node / Vite Frontend Build & Dependencies
+node_modules/
+frontend/node_modules/
+frontend/dist/
+*.log
+
+# OS & Editor Artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

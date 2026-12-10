@@ -1,0 +1,48 @@
+# NIYAM 360 — Project Status & Feature Checklist
+
+Last Updated: 2026-12-08
+
+## 1. Completed Features
+
+### Foundation & Security
+- Modular FastAPI backend (`backend/app/main.py`, 7 routers including `products_router.py`) + SQLAlchemy 25-table normalized schema (`backend/app/models.py`, including `ProductKnowledgeEntry`) + Alembic migration (`1466e0aae6f5_initial_schema.py`).
+- JWT authentication, bcrypt password hashing, backend-enforced RBAC (`consumer`, `inspector`, `manufacturer`, `admin`), isolated demo accounts (`is_demo=True`), audit logging, rate limiting (`slowapi`), strict image magic-byte & size validation, SSRF URL protection (`validate_safe_external_url`), and automatic receipt PII redaction (`redact_receipt_pii`).
+- Responsive React + TypeScript + Tailwind CSS UI with Dark theme default (`#070B14`), optional Light theme, Reduced-Motion accessibility toggle, and code-split lazy routes.
+
+### Functional Core
+- **Landing Page (`LandingPage.tsx`):** Hero with interactive Three.js 3D rotating packaged product (`Hero3DPackage.tsx`) + 2D fallback, SIH26034 overview, interactive 4-layer diagram, 10 innovations, SDG 12/16/9 (+ indirect 3 & 8) mapping.
+- **Live Scanner (`LiveScannerPage.tsx`):** Browser webcam/mobile camera capture, ZXing multi-format barcode/QR decoding, manual barcode entry, drag-and-drop upload, torch/camera switch controls, and IndexedDB offline drafts (`offlineDb.ts`).
+- **Pre-OCR Quality Gate, Adaptive Enhancement & Multi-Pass OCR (`image_quality_service.py`, `image_enhancement_service.py`, `label_region_detection_service.py`, `barcode_recovery_service.py`, `product_field_extraction_service.py`, `confidence_validation_service.py`, `adaptive_ocr_service.py`):** Low-quality images trigger adaptive blur/deconvolution, Lanczos upscaling, gamma/CLAHE/illumination/glare recovery, and deskew/perspective correction instead of stopping OCR; runs multi-pass RapidOCR (+ Tesseract CLI fallback if present) across enhanced candidates and cropped label regions, performs `zxing-cpp` + OpenCV barcode recovery, and outputs field-level confidence & verification provenance (`Detected reliably`, `Recovered through enhancement`, `External database information`, `Low confidence`, `Unreadable`, `Not detected`).
+- **AI Image Recovery Studio & HD Live Scanner (`LiveScannerPage.tsx`):** Requests 1920×1080 + continuous autofocus/exposure/white-balance where supported, uses `ImageCapture.takePhoto()` with full-sensor canvas & 4-frame sharp-burst selection, avoids pre-OCR lossy compression, offers Quick/Smart/Deep scan modes, before/after comparison slider, zoom/pan, OCR bounding-box overlay, and one-click `Continue Investigation`.
+- **Hybrid Product Classifier (`classifier.py`):** 11-category scoring across OCR text, barcode metadata, and OpenCV cues with manual confirmation override.
+- **Deterministic Legal Rule Engine (`rule_engine.py`, `rules_seed.py`):** Version-controlled Legal Metrology (Packaged Commodities) Rules, 2011 + FSSAI, Cosmetics Rules 2020, Drugs & Cosmetics Rule 96, Rule 26 <=10g/10ml exemptions, Rule 3 industrial exemptions, and explicit separation of OCR confidence, unreadable fields, missing evidence, and potential violations.
+
+### Flagship & Advanced Innovations
+- **Innovation 01 — Autonomous AI Inspection Agent (`autonomous_agent.py`):** 7-stage state machine (`OBSERVE` → `COMPLETE`) generating targeted capture/verification actions.
+- **Innovation 02 — Interactive 3D Product Digital Twin (`ProductDigitalTwin3D.tsx`, `DigitalTwinPage.tsx`):** 5 package shapes, mapped side textures, color-coded evidence pins, clickable detail inspector, and 2D 6-face fallback.
+- **Innovation 03 — Quad-Layer Verification (`quad_verifier.py`, `QuadLayerPage.tsx`):** 4-column comparison matrix across Physical Label, Barcode DB, E-Commerce Listing, and Purchase Receipt (including receipt OCR upload & deletion control).
+- **Innovation 04 — Batch Evolution Intelligence (`BatchIntelligencePage.tsx`):** Product batch timelines, anomaly flags, perceptual hashes, and digital fingerprints.
+- **Innovation 05 — AI Label Forensics (`forensics_service.py`, `LabelForensicsPage.tsx`):** OpenCV Error Level Analysis (ELA), rectangular sticker edge detection, glare mask, and irregular text sizing indicators.
+- **Innovation 06 — Compliance Repair Studio (`ComplianceRepairStudioPage.tsx`):** Interactive field editor, alignment & block-reordering controls, snapshot saving, live compliance coverage delta, digital mockup preview, and PNG/Print-PDF export.
+- **Innovation 07 — Physical Quantity Verification (`quantity_service.py`, `QuantityVerificationPage.tsx`):** Gross/tare/net calculation against Legal Metrology First Schedule MPE tolerances.
+- **Innovation 08 — Regulatory Time Machine (`RegulatoryTimeMachinePage.tsx`):** Historical vs current rule-version simulation by date.
+- **Innovation 09 — Predictive Inspection Intelligence (`analytics_service.py`, `PredictiveIntelligencePage.tsx`):** Explainable rule-based category risk ranking & batch patterns.
+- **Innovation 10 — Compliance Stress Testing Laboratory (`stress_test_service.py`, `StressLabPage.tsx`):** Synthetic label generator with controlled mutations + real OCR/rule pipeline evaluation (CER, precision, recall, FPR, FNR).
+- **PDF Report Generation (`report_service.py`, `ReportsPage.tsx`):** ReportLab PDF generation with embedded product image thumbnails, QR verification code, SHA-256 checksums, preliminary vs inspector-reviewed distinction, and non-PII verification token endpoint.
+- **Hackathon Demo Mode & Workspace (`InvestigationWorkspacePage.tsx`):** 4 demo role accounts + 3 seeded synthetic scenarios (`DEMO-INV-001`, `DEMO-INV-002`, `DEMO-INV-003`), multi-image upload, OCR bounding-box visual overlay toggle, and interactive Judge Walkthrough mode.
+
+## 2. Partially Implemented / Dependent on External Setup
+- **Multilingual Indic Neural OCR:** Regex/NLP field extraction supports English & Hindi terms; full Devanagari/Tamil script neural OCR accuracy depends on adding Indic PaddleOCR/Tesseract language packs.
+- **MobileNetV3 / EfficientNet CV Classifier:** Currently uses a truthful hybrid OCR-text + barcode-metadata + OpenCV color/brightness fallback until a labeled retail packaging image dataset is trained.
+- **GS1 & Weighing Scale Hardware:** Authorized GS1 India API and Bluetooth/ESP32/HX711 scale hardware require external credentials/devices not present in this workspace.
+- **E-Commerce Live URL Scraping:** URLs are SSRF-validated and stored; automated scraping of third-party marketplaces is intentionally avoided where restricted in favor of manual/upload evidence.
+
+- **Real-Time Internet-Powered Barcode Product Discovery (`web_search_service.py`, `web_page_extractor_service.py`, `gtin_validation_service.py`, `barcode_decoder_service.py`, `open_food_facts_service.py`, `open_beauty_facts_service.py`, `gs1_provider_service.py`, `pricing_intelligence_service.py`, `product_knowledge_base.py`, `manufacturer_catalog_service.py`, `product_aggregation_service.py`, `product_lookup_service.py`, `ProductProfilePanel.tsx`):** Decodes EAN-13, EAN-8, UPC-A, UPC-E (with UPC-E expansion and leading-zero preservation), GTIN-14, and GS1 DataMatrix/QR AI payloads; validates GTIN check digits and rejects numeric/hyphenated OCR noise (e.g., `622202-85254`); executes multi-angle live web search queries (`Serper`, `Tavily`, `Brave Search`, `SerpAPI` — reporting explicit configuration errors when unconfigured) paired with Schema.org JSON-LD, OpenGraph, Microdata, and retailer HTML extraction verified against exact barcode matches; streams real-time SSE discovery stages (`GET /api/products/lookup/{barcode}/stream`); aggregates Open Food Facts `v2`, Open Beauty Facts, Open Products Facts, configurable GS1 adapter, live web retailers, Manufacturer CSV/JSON Catalog, and auto-cached NIYAM 360 Knowledge Base with source URLs, timestamps, conflict detection, and INR pricing intelligence.
+- **Persistent Background Scanning & Global Job Queue (`scan_job_service.py`, `scan_jobs_router.py`, `ScanJob` model, `ScanJobsContext.tsx`, `DashboardLayout.tsx`, `LiveScannerPage.tsx`):** Every uploaded label scan creates an independent persistent `ScanJob` (`SCAN-...`) executed in a decoupled background asyncio task with threadpool-offloaded CV/OCR passes, surviving route navigation and browser refreshes; displays real 8-stage backend progress (`Image uploaded` → `Image enhancement` → `Barcode detection` → `OCR text extraction` → `Internet product discovery` → `Compliance analysis` → `Report generation` → `Completed`), compact header scan queue indicator across all routes, global completion toasts with direct `View Result` navigation, duplicate upload prevention (`client_request_key`), multi-scan switching, explicit cancellation, failure/startup recovery, and automatic history/investigation persistence.
+- **Test Results:** Backend Pytest (`tests/test_background_scans.py`, `tests/test_web_discovery.py`, `tests/test_barcode_first.py`, `tests/test_image_recovery.py`, `tests/test_niyam360.py`) **26/26 tests passing**; Frontend `tsc -b`, `oxlint` (0 errors), and `vite build` passing.
+- Frontend Lint (`npm run lint` via `oxlint`): **0 errors** (note: `typescript-eslint` does not yet support TypeScript 7.0, so `oxlint` is used for linting).
+
+## 4. Next Implementation Steps
+1. Add optional Indic language model packs for Hindi/Tamil OCR if offline multi-script neural recognition is required.
+2. Connect PostgreSQL (`DATABASE_URL`) in staging/production via Docker Compose.
+3. Pair ESP32/HX711 BLE scale telemetry endpoint when physical hardware is available.
