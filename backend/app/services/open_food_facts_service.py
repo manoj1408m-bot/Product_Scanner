@@ -3,13 +3,18 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 import httpx
 from app.config import get_settings
-
-settings = get_settings()
+from app.services.extraction_quality_service import (
+    clean_extracted_brand,
+    format_canonical_quantity,
+    is_valid_extracted_product_name,
+)
+from app.services.gtin_validation_service import are_gtins_equivalent
 
 OFF_USER_AGENT = "NIYAM360-ComplianceInvestigator/1.0 (https://niyam360.local)"
 
 
 async def _get_with_retry(url: str, params: Optional[Dict[str, Any]] = None, retries: int = 2) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    settings = get_settings()
     last_err: Optional[str] = None
     for attempt in range(retries):
         try:
@@ -96,6 +101,24 @@ def _parse_open_facts_payload(prod: Dict[str, Any], barcode: str, source_name: s
     qty_str = prod.get("quantity")
     if not qty_str and prod.get("product_quantity"):
         qty_str = f"{prod.get('product_quantity')} {prod.get('product_quantity_unit') or ''}".strip()
+    qty_str = format_canonical_quantity(qty_str) or qty_str
+
+    raw_name_candidates = (
+        prod.get("product_name_en"),
+        prod.get("product_name"),
+        prod.get("product_name_fr"),
+        prod.get("product_name_de"),
+        prod.get("product_name_es"),
+        prod.get("generic_name_en"),
+        prod.get("generic_name"),
+    )
+    resolved_prod_name: Optional[str] = None
+    for cand_n in raw_name_candidates:
+        if cand_n and is_valid_extracted_product_name(str(cand_n)):
+            resolved_prod_name = str(cand_n).strip()
+            break
+
+    resolved_brand = clean_extracted_brand(prod.get("brands"))
 
     countries_tags = " ".join(str(c) for c in (prod.get("countries_tags") or [])).lower()
     is_india_market = "india" in countries_tags or "india" in str(prod.get("countries") or "").lower()
@@ -119,8 +142,8 @@ def _parse_open_facts_payload(prod: Dict[str, Any], barcode: str, source_name: s
         "match_reason": "exact_gtin_database",
         "retrieved_at": datetime.now(timezone.utc).isoformat(),
         "barcode": bc_val,
-        "product_name": prod.get("product_name_en") or prod.get("product_name") or prod.get("generic_name"),
-        "brand": prod.get("brands"),
+        "product_name": resolved_prod_name,
+        "brand": resolved_brand,
         "category": cat,
         "subcategory": subcat,
         "variant": prod.get("generic_name") or subcat,
@@ -143,17 +166,20 @@ def _parse_open_facts_payload(prod: Dict[str, Any], barcode: str, source_name: s
 
 
 async def fetch_open_food_facts(barcode: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-    if not settings.OPEN_FOOD_FACTS_ENABLED:
+    if not get_settings().OPEN_FOOD_FACTS_ENABLED:
         return None, "disabled"
     url = f"https://world.openfoodfacts.org/api/v2/product/{barcode}.json"
     data, err = await _get_with_retry(url)
     if not data or data.get("status") != 1 or not data.get("product"):
         return None, err or "not_in_provider"
-    return _parse_open_facts_payload(data["product"], barcode, "Open Food Facts", "Packaged foods"), None
+    prod = data["product"]
+    if prod.get("code") and not are_gtins_equivalent(str(prod.get("code")), barcode):
+        return None, "not_in_provider"
+    return _parse_open_facts_payload(prod, barcode, "Open Food Facts", "Packaged foods"), None
 
 
 async def search_open_food_facts(query: str, page_size: int = 8) -> List[Dict[str, Any]]:
-    if not settings.OPEN_FOOD_FACTS_ENABLED or not query.strip():
+    if not get_settings().OPEN_FOOD_FACTS_ENABLED or not query.strip():
         return []
     # Prefer India-sold variants via countries_tags_en=india first, then global fallback
     results: List[Dict[str, Any]] = []

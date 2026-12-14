@@ -82,16 +82,27 @@ def get_search_configuration_status() -> Dict[str, Any]:
     }
 
 
-def generate_barcode_search_queries(barcode: str) -> List[str]:
-    """Generate focused multi-angle search queries for a validated GTIN barcode."""
+def generate_barcode_search_queries(
+    barcode: str,
+    gtin_14: Optional[str] = None,
+    brand_hint: Optional[str] = None,
+) -> List[str]:
+    """Generate focused multi-angle search queries for validated retail & GTIN-14 identifiers."""
     bc = barcode.strip()
-    return [
+    queries = [
         f'"{bc}"',
         f'"{bc}" product',
         f'"{bc}" MRP India',
         f'"{bc}" brand quantity',
         f'"{bc}" ingredients nutrition',
     ]
+    if not bc.startswith("890"):
+        queries.append(f'"{bc}" upc OR ean OR product')
+    if gtin_14 and gtin_14.strip() and gtin_14.strip() != bc:
+        queries.append(f'"{gtin_14.strip()}"')
+    if brand_hint and brand_hint.strip():
+        queries.append(f'{bc} {brand_hint.strip()}')
+    return list(dict.fromkeys(queries))
 
 
 def _extract_domain(url: str) -> str:
@@ -102,15 +113,26 @@ def _extract_domain(url: str) -> str:
         return ""
 
 
-async def _search_serper(query: str, api_key: str, timeout: float) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+def _classify_http_error(provider: str, status_code: int) -> str:
+    if status_code in (401, 403):
+        return f"auth_failed:{provider} authentication failed (HTTP {status_code}). Check API key in backend/.env."
+    if status_code in (402, 429):
+        return f"quota_exceeded:{provider} quota or rate limit exceeded (HTTP {status_code})."
+    return f"provider_error:{provider} HTTP {status_code}"
+
+
+async def _search_serper(query: str, api_key: str, timeout: float, gl: Optional[str] = None) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    payload: Dict[str, Any] = {"q": query, "hl": "en", "num": 8}
+    if gl:
+        payload["gl"] = gl
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(
             "https://google.serper.dev/search",
             headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
-            json={"q": query, "gl": "in", "hl": "en", "num": 8},
+            json=payload,
         )
         if resp.status_code != 200:
-            return [], f"Serper HTTP {resp.status_code}"
+            return [], _classify_http_error("Serper", resp.status_code)
         data = resp.json()
         items = []
         for row in data.get("organic") or []:
@@ -142,7 +164,7 @@ async def _search_tavily(query: str, api_key: str, timeout: float) -> Tuple[List
             },
         )
         if resp.status_code != 200:
-            return [], f"Tavily HTTP {resp.status_code}"
+            return [], _classify_http_error("Tavily", resp.status_code)
         data = resp.json()
         items = []
         for row in data.get("results") or []:
@@ -169,7 +191,7 @@ async def _search_brave(query: str, api_key: str, timeout: float) -> Tuple[List[
             params={"q": query, "country": "IN", "count": 8},
         )
         if resp.status_code != 200:
-            return [], f"Brave HTTP {resp.status_code}"
+            return [], _classify_http_error("Brave", resp.status_code)
         data = resp.json()
         items = []
         for row in (data.get("web") or {}).get("results") or []:
@@ -195,7 +217,7 @@ async def _search_serpapi(query: str, api_key: str, timeout: float) -> Tuple[Lis
             params={"q": query, "api_key": api_key, "gl": "in", "hl": "en", "num": 8},
         )
         if resp.status_code != 200:
-            return [], f"SerpAPI HTTP {resp.status_code}"
+            return [], _classify_http_error("SerpAPI", resp.status_code)
         data = resp.json()
         items = []
         for row in data.get("organic_results") or []:
@@ -217,15 +239,20 @@ async def _search_serpapi(query: str, api_key: str, timeout: float) -> Tuple[Lis
 async def execute_barcode_web_search(
     barcode: str,
     force_refresh: bool = False,
+    gtin_14: Optional[str] = None,
+    brand_hint: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Execute real-time live internet search queries for a validated barcode via the configured
-    Search API provider. Never simulates or fabricates results when unconfigured.
+    Search API provider with controlled retries, secondary fallback, and explicit error
+    classification (not_configured, auth_failed, quota_exceeded, network_failure, no_match, ok).
+    Never simulates or fabricates results.
     """
     status = get_search_configuration_status()
     if not status["configured"]:
         return {
             **status,
+            "search_status": "not_configured",
             "queries_executed": [],
             "results": [],
             "errors": [status["configuration_error"]],
@@ -233,14 +260,15 @@ async def execute_barcode_web_search(
         }
 
     bc = barcode.strip()
+    cache_key = f"v3:{bc}:{gtin_14 or ''}:{(brand_hint or '').strip().lower()}"
     now = time.time()
-    if not force_refresh and bc in _SEARCH_CACHE:
-        ts, cached_res = _SEARCH_CACHE[bc]
+    if not force_refresh and cache_key in _SEARCH_CACHE:
+        ts, cached_res = _SEARCH_CACHE[cache_key]
         if (now - ts) < _SEARCH_CACHE_TTL_SEC:
             return {**cached_res, "cached": True}
 
     settings = get_settings()
-    provider = status["provider"]
+    primary = status["provider"]
     timeout = settings.WEB_SEARCH_TIMEOUT_SECONDS
     key_map = {
         "serper": settings.SERPER_API_KEY.strip(),
@@ -248,41 +276,70 @@ async def execute_barcode_web_search(
         "brave": settings.BRAVE_SEARCH_API_KEY.strip(),
         "serpapi": settings.SERPAPI_API_KEY.strip(),
     }
-    api_key = key_map[provider]
-    dispatch = {
+    dispatch_map = {
         "serper": _search_serper,
         "tavily": _search_tavily,
         "brave": _search_brave,
         "serpapi": _search_serpapi,
-    }[provider]
-
-    queries = generate_barcode_search_queries(bc)
+    }
+    queries = generate_barcode_search_queries(bc, gtin_14=gtin_14, brand_hint=brand_hint)
     t0 = time.perf_counter()
 
-    async def _run_one(q: str) -> Tuple[str, List[Dict[str, Any]], Optional[str]]:
-        try:
-            hits, err = await dispatch(q, api_key, timeout)
-            return q, hits, err
-        except httpx.TimeoutException:
-            return q, [], f"{provider} timeout"
-        except Exception as exc:
-            return q, [], f"{provider} {type(exc).__name__}"
+    # Build ordered provider chain (primary + any configured fallback providers)
+    provider_chain = [primary] + [p for p in ("serper", "tavily", "brave", "serpapi") if p != primary and key_map.get(p)]
 
-    responses = await asyncio.gather(*(_run_one(q) for q in queries))
+    async def _run_one(prov: str, q: str) -> Tuple[str, List[Dict[str, Any]], Optional[str]]:
+        dispatch = dispatch_map[prov]
+        api_key = key_map[prov]
+        last_err: Optional[str] = None
+        for attempt in range(2):
+            try:
+                if prov == "serper":
+                    gl_param = "in" if (bc.startswith("890") or "India" in q) else None
+                    hits, err = await dispatch(q, api_key, timeout, gl=gl_param)
+                else:
+                    hits, err = await dispatch(q, api_key, timeout)
+                if not err:
+                    return q, hits, None
+                last_err = err
+                # Do not retry auth or quota errors
+                if err.startswith("auth_failed:") or err.startswith("quota_exceeded:"):
+                    break
+            except httpx.TimeoutException:
+                last_err = f"network_failure:{prov} timeout"
+            except Exception as exc:
+                last_err = f"network_failure:{prov} {type(exc).__name__}"
+            if attempt == 0:
+                await asyncio.sleep(0.35)
+        return q, [], last_err
+
+    active_provider = primary
+    responses: List[Tuple[str, List[Dict[str, Any]], Optional[str]]] = []
+    for cand_prov in provider_chain:
+        active_provider = cand_prov
+        responses = await asyncio.gather(*(_run_one(cand_prov, q) for q in queries))
+        all_auth_or_quota_fail = responses and all(
+            err and (err.startswith("auth_failed:") or err.startswith("quota_exceeded:") or err.startswith("network_failure:"))
+            for _, _, err in responses
+        )
+        if not all_auth_or_quota_fail:
+            break
+
     latency_ms = int((time.perf_counter() - t0) * 1000)
-
     queries_executed: List[Dict[str, Any]] = []
     errors: List[str] = []
     seen_urls: Dict[str, Dict[str, Any]] = {}
 
     for q, hits, err in responses:
+        clean_err = err.split(":", 1)[1] if (err and ":" in err) else err
         queries_executed.append({
             "query": q,
             "results_count": len(hits),
-            "error": err,
+            "error": clean_err,
+            "error_code": err.split(":", 1)[0] if (err and ":" in err) else None,
         })
-        if err:
-            errors.append(f"{q}: {err}")
+        if clean_err:
+            errors.append(f"{q}: {clean_err}")
         for h in hits:
             url = h["url"]
             if url not in seen_urls:
@@ -293,8 +350,22 @@ async def execute_barcode_web_search(
                     seen_urls[url]["raw_content"] = h["raw_content"]
 
     results = list(seen_urls.values())
+    if results:
+        search_status = "ok"
+    elif any("auth_failed:" in (e or "") for _, _, e in responses):
+        search_status = "auth_failed"
+    elif any("quota_exceeded:" in (e or "") for _, _, e in responses):
+        search_status = "quota_exceeded"
+    elif errors:
+        search_status = "network_failure"
+    else:
+        search_status = "no_match"
+
     payload = {
         **status,
+        "provider": active_provider,
+        "provider_display": PROVIDER_META[active_provider]["display"],
+        "search_status": search_status,
         "queries_executed": queries_executed,
         "results": results,
         "errors": errors,
@@ -302,5 +373,5 @@ async def execute_barcode_web_search(
         "cached": False,
     }
     if results:
-        _SEARCH_CACHE[bc] = (now, payload)
+        _SEARCH_CACHE[cache_key] = (now, payload)
     return payload

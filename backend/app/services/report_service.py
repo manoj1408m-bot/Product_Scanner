@@ -2,6 +2,7 @@ import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
+from xml.sax.saxutils import escape
 from reportlab.graphics.barcode import qr
 from reportlab.graphics.shapes import Drawing
 from reportlab.lib import colors
@@ -23,6 +24,8 @@ def generate_investigation_pdf(
     report_type: str,
     verification_token: str,
     images: List[Dict[str, Any]] | None = None,
+    quantity_measurements: List[Dict[str, Any]] | None = None,
+    official_licenses: List[Dict[str, Any]] | None = None,
 ) -> str:
     """
     Generate an evidence-based PDF investigation report using ReportLab
@@ -41,13 +44,19 @@ def generate_investigation_pdf(
     title_style = ParagraphStyle("NiyamTitle", parent=styles["Heading1"], fontSize=18, textColor=colors.HexColor("#0F172A"), spaceAfter=4)
     sub_style = ParagraphStyle("NiyamSub", parent=styles["Normal"], fontSize=9, textColor=colors.HexColor("#475569"), spaceAfter=10)
     h2_style = ParagraphStyle("NiyamH2", parent=styles["Heading2"], fontSize=12, textColor=colors.HexColor("#0284C7"), spaceBefore=10, spaceAfter=6)
-    body_style = ParagraphStyle("NiyamBody", parent=styles["Normal"], fontSize=9, leading=12, textColor=colors.HexColor("#1E293B"))
+    body_style = ParagraphStyle("NiyamBody", parent=styles["Normal"], fontSize=8.5, leading=11.5, textColor=colors.HexColor("#1E293B"))
+    cell_style = ParagraphStyle("NiyamCell", parent=styles["Normal"], fontSize=7.8, leading=10.2, textColor=colors.HexColor("#1E293B"))
+    cell_hdr_style = ParagraphStyle("NiyamCellHdr", parent=styles["Normal"], fontSize=7.8, leading=10.2, textColor=colors.white)
+
+    def _p(val: Any, st: ParagraphStyle = cell_style) -> Paragraph:
+        txt = "—" if val is None or str(val).strip() == "" else str(val)
+        return Paragraph(escape(txt), st)
 
     story = []
-    story.append(Paragraph("NIYAM 360 — Regulatory Compliance Investigation Report", title_style))
-    badge_label = "INSPECTOR-REVIEWED REPORT" if report_type == "inspector_reviewed" else "PRELIMINARY AUTOMATED REPORT (REQUIRES HUMAN VERIFICATION)"
+    story.append(Paragraph("NIYAM 360 — Regulatory Compliance Assessment Report", title_style))
+    badge_label = "INSPECTOR-REVIEWED PRELIMINARY ASSESSMENT" if report_type == "inspector_reviewed" else "PRELIMINARY REGULATORY ASSESSMENT (AUTOMATED EVIDENCE — NOT OFFICIAL CERTIFICATION)"
     story.append(Paragraph(
-        f"Report ID: <b>{report_code}</b> | Investigation: <b>{investigation.get('investigation_code')}</b> | Status Classification: <b>{badge_label}</b>",
+        f"Report ID: <b>{report_code}</b> | Investigation: <b>{investigation.get('investigation_code')}</b> | Classification: <b>{badge_label}</b>",
         sub_style,
     ))
 
@@ -70,23 +79,23 @@ def generate_investigation_pdf(
     story.append(meta_table)
     story.append(Spacer(1, 6))
 
-    # Extracted Declarations
-    story.append(Paragraph("1. Extracted Label Declarations", h2_style))
+    # Extracted Declarations (full text wrapped without silent truncation)
+    story.append(Paragraph("1. Extracted Physical Packaging Declarations", h2_style))
     if declarations:
-        dec_rows = [["Declaration Field", "Extracted Value", "Confidence", "Side", "Corrected"]]
+        dec_rows = [[_p("Declaration Field", cell_hdr_style), _p("Extracted Value", cell_hdr_style), _p("Conf.", cell_hdr_style), _p("Side", cell_hdr_style), _p("Manual", cell_hdr_style)]]
         for d in declarations:
             dec_rows.append([
-                str(d.get("field_label", d.get("field_key"))),
-                str(d.get("extracted_value") or "—")[:65],
-                f"{float(d.get('confidence', 0))*100:.0f}%",
-                str(d.get("source_side", "front")),
-                "Yes" if d.get("is_manually_corrected") else "No",
+                _p(d.get("field_label", d.get("field_key"))),
+                _p(d.get("extracted_value") or "Not available."),
+                _p(f"{float(d.get('confidence', 0))*100:.0f}%"),
+                _p(d.get("source_side", "front")),
+                _p("Yes" if d.get("is_manually_corrected") else "No"),
             ])
-        dec_tbl = Table(dec_rows, colWidths=[45 * mm, 70 * mm, 22 * mm, 20 * mm, 21 * mm])
+        dec_tbl = Table(dec_rows, colWidths=[45 * mm, 70 * mm, 20 * mm, 22 * mm, 21 * mm], repeatRows=1)
         dec_tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0F172A")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
             ("PADDING", (0, 0), (-1, -1), 4),
         ]))
@@ -94,51 +103,87 @@ def generate_investigation_pdf(
     else:
         story.append(Paragraph("No label declarations extracted yet.", body_style))
 
-    # Quad-Layer Verification
-    story.append(Paragraph("2. Quad-Layer Verification Comparison", h2_style))
+    # Quad-Layer Verification (preserves full values from physical label, DB, online, receipt)
+    story.append(Paragraph("2. Quad-Layer Cross-Verification (Physical vs Online Reference)", h2_style))
     matrix = quad_comparison.get("matrix", [])
     if matrix:
-        q_rows = [["Field", "Physical Label", "Barcode DB", "Online Listing", "Receipt"]]
+        q_rows = [[
+            _p("Field", cell_hdr_style),
+            _p("Physical Label", cell_hdr_style),
+            _p("Barcode DB", cell_hdr_style),
+            _p("Online Listing", cell_hdr_style),
+            _p("Receipt", cell_hdr_style),
+        ]]
         for row in matrix:
             q_rows.append([
-                str(row.get("field", ""))[:22],
-                str(row.get("physical_label", "—"))[:28],
-                str(row.get("barcode_db", "—"))[:28],
-                str(row.get("ecommerce", "—"))[:28],
-                str(row.get("receipt", "—"))[:24],
+                _p(row.get("field", "")),
+                _p(row.get("physical_label", "—")),
+                _p(row.get("barcode_db", "—")),
+                _p(row.get("ecommerce", "—")),
+                _p(row.get("receipt", "—")),
             ])
-        q_tbl = Table(q_rows, colWidths=[30 * mm, 39 * mm, 39 * mm, 39 * mm, 31 * mm])
+        q_tbl = Table(q_rows, colWidths=[30 * mm, 39 * mm, 39 * mm, 39 * mm, 31 * mm], repeatRows=1)
         q_tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E293B")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
             ("PADDING", (0, 0), (-1, -1), 4),
         ]))
         story.append(q_tbl)
 
-    # Legal Rule Evaluation Findings
-    story.append(Paragraph("3. Evaluated Legal Metrology & Sector Rules", h2_style))
+    # Legal Rule Evaluation Findings (Authority, Regulation, Clause, Version, Evidence & Official Source)
+    story.append(Paragraph("3. Evaluated Legal Metrology & Sector Regulations", h2_style))
     if findings:
-        f_rows = [["Rule Code", "Check", "Status", "Ver.", "Explanation / Guidance"]]
+        f_rows = [[
+            _p("Authority & Rule", cell_hdr_style),
+            _p("Required Check & Detected", cell_hdr_style),
+            _p("Status", cell_hdr_style),
+            _p("Ver. & Doc Ref", cell_hdr_style),
+            _p("Evidence / Explanation", cell_hdr_style),
+        ]]
         for f in findings:
+            st_label = f.get("status_display") or f.get("compliance_status") or str(f.get("status", "")).replace("_", " ").upper()
+            auth_txt = f"{f.get('government_authority') or 'DoCA'}\n{f.get('rule_code', '')}\n{f.get('legal_reference', '')}"
+            req_det = f"Check: {f.get('what_was_checked', '')}\nDetected: {f.get('extracted_value') or 'Not detected'}"
+            ver_txt = f"v{f.get('rule_version', 'N/A')}\n{f.get('official_document_ref') or ''}"
+            ev_txt = f"{f.get('explanation', '')}\nEvidence: {f.get('supporting_evidence') or 'N/A'}\nSource: {f.get('official_source_url') or 'N/A'}"
             f_rows.append([
-                str(f.get("rule_code", "")),
-                Paragraph(str(f.get("what_was_checked", ""))[:60], body_style),
-                str(f.get("status", "")).replace("_", " ").upper(),
-                str(f.get("rule_version", "")),
-                Paragraph(str(f.get("explanation", ""))[:140], body_style),
+                _p(auth_txt),
+                _p(req_det),
+                _p(st_label),
+                _p(ver_txt),
+                _p(ev_txt),
             ])
-        f_tbl = Table(f_rows, colWidths=[30 * mm, 38 * mm, 30 * mm, 14 * mm, 66 * mm])
+        f_tbl = Table(f_rows, colWidths=[35 * mm, 36 * mm, 24 * mm, 24 * mm, 59 * mm], repeatRows=1)
         f_tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0284C7")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+            ("FONTSIZE", (0, 0), (-1, -1), 7.2),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
             ("PADDING", (0, 0), (-1, -1), 4),
         ]))
         story.append(f_tbl)
+
+    if quantity_measurements:
+        story.append(Paragraph("3b. Physical Quantity Verification Records", h2_style))
+        for qm in quantity_measurements[:5]:
+            story.append(Paragraph(
+                f"• Declared: <b>{qm.get('declared_net_quantity')} {qm.get('measurement_unit')}</b> ({qm.get('declaration_source') or 'N/A'}) | "
+                f"Actual: <b>{qm.get('measured_net_weight')} {qm.get('measurement_unit')}</b> | "
+                f"MPE: ±{qm.get('applicable_tolerance')} | Status: <b>{qm.get('evaluation_status') or 'Evaluated'}</b>",
+                body_style,
+            ))
+
+    if official_licenses:
+        story.append(Paragraph("3c. Official Government Licence / Portal Verification", h2_style))
+        for lc in official_licenses:
+            story.append(Paragraph(
+                f"• <b>{lc.get('authority')}</b> ({lc.get('license_type')}): Detected: <b>{lc.get('detected_number') or 'None'}</b> | "
+                f"Status: <b>{lc.get('verification_status')}</b> | Portal: {lc.get('portal_url')}",
+                body_style,
+            ))
 
     # Forensics & Reviews
     if forensics:
@@ -199,8 +244,9 @@ def generate_investigation_pdf(
 
     story.append(Spacer(1, 10))
     story.append(Paragraph(
-        "<i>Legal Notice: Passing evaluated automated checks does not certify full legal compliance. "
-        "External database discrepancies and forensic indicators remain potential findings until verified by an authorized inspector.</i>",
+        "<i>Regulatory Disclaimer: This automated report is a preliminary regulatory assessment for investigative and compliance assistance only. "
+        "It does not constitute an official government inspection order, statutory certification, or endorsement seal. "
+        "External database discrepancies, OCR detections, and automated findings require verification by an authorized officer or official portal.</i>",
         sub_style,
     ))
 

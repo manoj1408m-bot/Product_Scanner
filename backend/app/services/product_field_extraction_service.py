@@ -275,4 +275,95 @@ def extract_structured_fields(raw_text: str, regions: Optional[List[Dict[str, An
     if brand_match:
         _set_field("brand_name", "Brand Name", brand_match.group(1), brand_match.group(0))
 
+    # 13. Additional Packaging Declarations (Flavour, Tax, Use-By, Best-Before, Lot, Veg/Non-Veg, Storage, Usage, Warnings)
+    flav_match = re.search(r"(?:Flavou?r|Variant)\s*[:\-]?\s*([^\n]{2,60})", text, re.IGNORECASE)
+    if flav_match:
+        _set_field("flavour", "Flavour / Variant", flav_match.group(1), flav_match.group(0))
+
+    if re.search(r"incl\.?\s*of\s*all\s*tax(?:es)?|inclusive\s*of\s*all\s*tax(?:es)?", text, re.IGNORECASE):
+        tax_m = re.search(r"(?:incl\.?|inclusive)\s*of\s*all\s*tax(?:es)?", text, re.IGNORECASE)
+        _set_field("inclusive_of_tax", "Inclusive of All Taxes", tax_m.group(0) if tax_m else "Inclusive of all taxes")
+
+    ub_match = re.search(r"(?:Use\s*By|Exp(?:iry)?\s*Date)\s*[:\-]?\s*([A-Za-z0-9/\-\.\s]{4,24})", text, re.IGNORECASE)
+    if ub_match:
+        _set_field("use_by_date", "Use By / Expiry Date", ub_match.group(1).strip(), ub_match.group(0))
+
+    bb_match = re.search(r"(?:Best\s*Before)\s*[:\-]?\s*([^\n]{4,50})", text, re.IGNORECASE)
+    if bb_match:
+        _set_field("best_before_date", "Best Before", bb_match.group(1).strip(), bb_match.group(0))
+
+    lot_match = re.search(r"(?:Lot\s*(?:No\.?|Number)?)\s*[:\-]?\s*([A-Za-z0-9\-/]{3,24})", text, re.IGNORECASE)
+    if lot_match:
+        _set_field("lot_number", "Lot Number", lot_match.group(1).strip(), lot_match.group(0))
+
+    veg_match = re.search(r"\b(Vegetarian|Non[\s\-]?Vegetarian|100%\s*Veg|Vegan)\b", text, re.IGNORECASE)
+    if veg_match:
+        _set_field("veg_non_veg", "Veg / Non-Veg Declaration", veg_match.group(1).strip(), veg_match.group(0))
+
+    stor_match = re.search(r"(?:Store\s+(?:in\s+)?|Storage(?:\s+Instructions)?)\s*[:\-]?\s*([^\n]{6,140})", text, re.IGNORECASE)
+    if stor_match:
+        _set_field("storage_instructions", "Storage Instructions", stor_match.group(0).strip())
+
+    usage_match = re.search(r"(?:Directions?\s*for\s*Use|How\s*to\s*Use|Usage(?:\s+Instructions)?)\s*[:\-]?\s*([^\n]{6,140})", text, re.IGNORECASE)
+    if usage_match:
+        _set_field("usage_instructions", "Usage Instructions", usage_match.group(0).strip())
+
+    warn_match = re.search(r"(?:Warning|Caution|Do\s*not\s*use\s*if)[^\n]{4,140}", text, re.IGNORECASE)
+    if warn_match:
+        _set_field("applicable_warnings", "Applicable Warnings", warn_match.group(0).strip())
+
+    # 14. Structured Nutritional Facts (never invent 0 or mix serving bases)
+    basis_match = re.search(r"(per\s*100\s*(?:g|gm|ml)|per\s*serv(?:ing|e)(?:\s*\([^)]+\))?|per\s*pack(?:age)?)", text, re.IGNORECASE)
+    serving_match = re.search(r"(?:Serving\s*Size|Serve\s*Size)\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*(?:g|gm|ml|biscuits?|pieces?|tablets?))", text, re.IGNORECASE)
+    servings_pack_match = re.search(r"(?:Servings?\s*per\s*pack(?:age)?|No\.?\s*of\s*servings)\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?)", text, re.IGNORECASE)
+
+    nutrient_patterns = {
+        "energy": r"Energy\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*(?:kcal|kj))",
+        "protein": r"Protein\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*(?:g|mg))",
+        "carbohydrates": r"Carbohydrate(?:s)?\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*(?:g|mg))",
+        "total_sugars": r"(?:Total\s*)?Sugars?\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*(?:g|mg))",
+        "added_sugars": r"Added\s*Sugars?\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*(?:g|mg))",
+        "total_fat": r"(?:Total\s*)?Fat\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*(?:g|mg))",
+        "saturated_fat": r"Saturated\s*Fat(?:ty\s*Acids)?\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*(?:g|mg))",
+        "trans_fat": r"Trans\s*Fat(?:ty\s*Acids)?\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*(?:g|mg))",
+        "sodium": r"Sodium\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*(?:mg|g))",
+        "dietary_fibre": r"(?:Dietary\s*)?Fib(?:re|er)\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*(?:g|mg))",
+        "cholesterol": r"Cholesterol\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*(?:mg|mcg|g))",
+        "vitamins": r"(Vitamin\s*[A-DKB0-9]+\s*[:\-]?\s*[0-9]+(?:\.[0-9]+)?\s*(?:mg|mcg|IU|%))",
+        "minerals": r"((?:Calcium|Iron|Zinc|Potassium)\s*[:\-]?\s*[0-9]+(?:\.[0-9]+)?\s*(?:mg|mcg|g))",
+        "rda_percentage": r"([0-9]+(?:\.[0-9]+)?\s*%\s*RDA)",
+    }
+    structured_nutrients: Dict[str, Any] = {}
+    if basis_match:
+        structured_nutrients["basis"] = basis_match.group(1).strip()
+    if serving_match:
+        structured_nutrients["serving_size"] = serving_match.group(1).strip()
+    if servings_pack_match:
+        structured_nutrients["servings_per_package"] = servings_pack_match.group(1).strip()
+    for n_key, n_pat in nutrient_patterns.items():
+        nm = re.search(n_pat, text, re.IGNORECASE)
+        if nm:
+            structured_nutrients[n_key] = nm.group(1).strip()
+
+    if len(structured_nutrients) >= 2:
+        summary_parts = [f"{k.replace('_', ' ').title()}: {v}" for k, v in structured_nutrients.items()]
+        summary_str = "; ".join(summary_parts)
+        if "nutritional_info" not in fields:
+            _set_field("nutritional_info", "Nutritional Information", summary_str)
+        fields["nutritional_info"]["structured"] = structured_nutrients
+        fields["nutritional_facts"] = {
+            **fields["nutritional_info"],
+            "label": "Structured Nutritional Facts",
+            "structured": structured_nutrients,
+        }
+
+    # 15. Preserve ambiguous characters (0/O, 1/I, 5/S, 8/B) verbatim with warning instead of silent mutation
+    for code_key in ("batch_number", "lot_number", "license_number"):
+        if code_key in fields and isinstance(fields[code_key], dict):
+            raw_val = str(fields[code_key].get("value") or "")
+            if any(ch in raw_val for ch in ("0", "O", "1", "I", "5", "S", "8", "B")):
+                fields[code_key]["ambiguity_note"] = (
+                    "Contains visually similar OCR characters (0/O, 1/I, 5/S, 8/B); preserved verbatim without auto-correction."
+                )
+
     return fields

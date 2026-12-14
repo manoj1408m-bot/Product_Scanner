@@ -1,11 +1,14 @@
 import asyncio
 import inspect
+import logging
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
+logger = logging.getLogger("niyam360.pipeline")
+
 from app.services.gs1_provider_service import fetch_gs1_product
-from app.services.gtin_validation_service import validate_and_normalize_gtin
+from app.services.gtin_validation_service import are_gtins_equivalent, validate_and_normalize_gtin
 from app.services.open_beauty_facts_service import fetch_open_beauty_facts, fetch_open_products_facts
 from app.services.open_food_facts_service import fetch_open_food_facts
 from app.services.product_aggregation_service import aggregate_product_sources
@@ -19,6 +22,7 @@ from app.services.web_search_service import execute_barcode_web_search, get_sear
 
 _TTL_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _CACHE_TTL_SEC = 900.0
+_CACHE_VERSION = "v3"
 
 DEMO_CATALOG: Dict[str, Dict[str, Any]] = {
     "8901058851236": {
@@ -200,12 +204,17 @@ async def lookup_product_barcode_first(
 
     await _emit_stage(stages, progress_callback, "db_search", "Searching product databases.")
 
-    # 1. Local Knowledge Base / Manufacturer Catalog
+    # 1. Local Knowledge Base / Manufacturer Catalog (verify exact GTIN equivalence)
     kb_hit = lookup_knowledge_base(db, clean_bc)
     if db is not None:
         sources_checked.append("NIYAM 360 Knowledge Base")
     if kb_hit:
-        provider_records.append(kb_hit)
+        kb_bc = kb_hit.get("barcode") or kb_hit.get("gtin_14")
+        if not kb_bc or are_gtins_equivalent(clean_bc, kb_bc):
+            provider_records.append(kb_hit)
+        else:
+            logger.warning("Ignoring KB entry with mismatched barcode=%r for clean_bc=%r", kb_bc, clean_bc)
+            kb_hit = None
 
     kb_is_fresh_complete = bool(
         kb_hit
@@ -215,12 +224,13 @@ async def lookup_product_barcode_first(
         and (kb_hit.get("reference_mrp") is not None or kb_hit.get("online_selling_price") is not None)
     )
 
+    cache_key = f"{_CACHE_VERSION}:{clean_bc}"
     now = time.time()
-    cached = None if force_refresh else _TTL_CACHE.get(clean_bc)
+    cached = None if force_refresh else _TTL_CACHE.get(cache_key)
     live_search_status = get_search_configuration_status()
     if cached and cached[1].get("search_telemetry", {}).get("configured") is False and live_search_status.get("configured"):
         # Invalidate prior unconfigured cache entry once Search API key becomes active
-        _TTL_CACHE.pop(clean_bc, None)
+        _TTL_CACHE.pop(cache_key, None)
         cached = None
     search_telemetry: Dict[str, Any] = {
         **live_search_status,
@@ -228,6 +238,7 @@ async def lookup_product_barcode_first(
         "matched_urls_count": 0,
         "extracted_pages_count": 0,
         "rejected_candidates": [],
+        "unavailable_sources": [],
         "latency_ms": 0,
     }
 
@@ -274,13 +285,24 @@ async def lookup_product_barcode_first(
         if gs1_rec:
             ext_recs.append(gs1_rec)
 
-        # ALWAYS invoke real-time Web Search API discovery (unless disabled/unconfigured, in which case report honestly!)
+        # Invoke real-time Web Search API discovery (exact, GTIN-14, and brand-enriched queries)
         await _emit_stage(stages, progress_callback, "web_search", "Searching the internet.")
-        web_res = await execute_barcode_web_search(clean_bc, force_refresh=force_refresh)
+        brand_hint = None
+        for r in ext_recs:
+            if r.get("brand"):
+                brand_hint = str(r.get("brand"))
+                break
+        web_res = await execute_barcode_web_search(
+            clean_bc,
+            force_refresh=force_refresh,
+            gtin_14=gtin_info.get("gtin_14"),
+            brand_hint=brand_hint,
+        )
         search_telemetry.update({
             "configured": web_res.get("configured"),
             "provider": web_res.get("provider"),
             "provider_display": web_res.get("provider_display"),
+            "search_status": web_res.get("search_status"),
             "configuration_error": web_res.get("configuration_error"),
             "setup_guide": web_res.get("setup_guide"),
             "queries_executed": web_res.get("queries_executed", []),
@@ -304,8 +326,12 @@ async def lookup_product_barcode_first(
                 await _emit_stage(stages, progress_callback, "extracting", "Extracting product details.")
                 extracted = await extract_verified_records_from_search_results(clean_bc, web_res["results"])
                 accepted_web = extracted.get("accepted_records") or []
-                search_telemetry["extracted_pages_count"] = len(accepted_web)
+                verified_only = [w for w in accepted_web if w.get("exact_barcode_match")]
+                unverified_web = [w for w in accepted_web if not w.get("exact_barcode_match")]
+                search_telemetry["extracted_pages_count"] = len(verified_only)
+                search_telemetry["unverified_candidates_count"] = len(unverified_web)
                 search_telemetry["rejected_candidates"] = extracted.get("rejected_candidates") or []
+                search_telemetry["unavailable_sources"] = extracted.get("unavailable_sources") or []
                 ext_recs.extend(accepted_web)
             else:
                 await _emit_stage(stages, progress_callback, "matching", "Matching product records.", detail={"candidate_urls": 0})
@@ -319,8 +345,8 @@ async def lookup_product_barcode_first(
                 detail={"configuration_error": web_res.get("configuration_error")},
             )
 
-        if ext_recs:
-            _TTL_CACHE[clean_bc] = (now, {
+        if any(r.get("exact_barcode_match", True) for r in ext_recs):
+            _TTL_CACHE[cache_key] = (now, {
                 "records": ext_recs,
                 "checked": ext_checked,
                 "search_telemetry": search_telemetry,
@@ -336,14 +362,50 @@ async def lookup_product_barcode_first(
         detail={"matched_sources_count": len(provider_records)},
     )
 
-    profile = aggregate_product_sources(clean_bc, gtin_info, provider_records, ocr_declarations)
+    # Enforce strict GTIN equivalence across all provider records before aggregation
+    filtered_records: List[Dict[str, Any]] = []
+    for rec in provider_records:
+        rec_bc = rec.get("barcode") or rec.get("gtin_14")
+        if rec_bc and not are_gtins_equivalent(clean_bc, rec_bc):
+            logger.warning(
+                "Rejected mismatched provider=%r barcode=%r != requested clean_bc=%r",
+                rec.get("provider"),
+                rec_bc,
+                clean_bc,
+            )
+            continue
+        filtered_records.append(rec)
+    provider_records = filtered_records
+
+    logger.info(
+        "lookup_product barcode=%s gtin_14=%s cache_key=%s records=%d sources=%s",
+        clean_bc,
+        gtin_info.get("gtin_14"),
+        cache_key,
+        len(provider_records),
+        [(r.get("website_name") or r.get("provider"), r.get("barcode"), r.get("product_name")) for r in provider_records],
+    )
+
+    profile = aggregate_product_sources(
+        clean_bc,
+        gtin_info,
+        provider_records,
+        ocr_declarations,
+        rejected_sources=search_telemetry.get("rejected_candidates") or [],
+        unavailable_sources=search_telemetry.get("unavailable_sources") or [],
+    )
     basic = profile["basic"]
 
-    # Auto-persist reliably matched non-simulated products in Knowledge Base with source URLs & timestamps
-    if db is not None and profile.get("identified"):
+    # Auto-persist reliably matched, single-identity non-simulated products in Knowledge Base
+    if db is not None and profile.get("identified") and not profile.get("identity_conflict"):
         verified_ext = [
             r for r in provider_records
-            if not r.get("is_simulated") and r.get("exact_barcode_match", True)
+            if (
+                not r.get("is_simulated")
+                and r.get("exact_barcode_match") is True
+                and r.get("verification_level") != "unverified_candidate"
+                and r.get("verification_status") != "unverified_candidate"
+            )
         ]
         if verified_ext and not kb_is_fresh_complete:
             try:
@@ -388,15 +450,31 @@ async def lookup_product_barcode_first(
 
     elapsed_ms = int((time.perf_counter() - t_start) * 1000)
 
-    if provider_records:
+    verified_provider_records = [
+        r for r in provider_records
+        if r.get("verification_status") != "unverified_candidate" and r.get("exact_barcode_match", True)
+    ]
+
+    if verified_provider_records:
+        is_conflict = bool(profile.get("identity_conflict"))
+        msg_done = (
+            "Conflicting product identities detected. Additional evidence is required."
+            if is_conflict
+            else f"Exact identifier match across {len(profile.get('sources') or [])} verified source(s)."
+        )
         await _emit_stage(
             stages,
             progress_callback,
             "completed",
-            "Product identification completed.",
-            detail={"matched_sources_count": len(provider_records), "processing_time_ms": elapsed_ms},
+            "Conflicting identities require verification." if is_conflict else "Product identification completed.",
+            status="warning" if is_conflict else "completed",
+            detail={"matched_sources_count": len(profile.get("sources") or []), "processing_time_ms": elapsed_ms},
         )
-        primary_src = provider_records[0].get("website_name") or provider_records[0]["provider"]
+        primary_src = (
+            "Conflicting Sources"
+            if is_conflict
+            else (verified_provider_records[0].get("website_name") or verified_provider_records[0]["provider"])
+        )
         return {
             "barcode": clean_bc,
             "gtin_14": gtin_info.get("gtin_14"),
@@ -406,29 +484,31 @@ async def lookup_product_barcode_first(
             "source_name": primary_src,
             "is_available": True,
             "is_simulated": False,
-            "product_name": basic["product_name"],
+            "identity_conflict": is_conflict,
+            "identification_status": profile.get("identification_status", "Exact identifier match"),
+            "product_name": None if is_conflict else basic["product_name"],
             "brand": basic["brand"],
-            "category": basic["category"],
+            "category": None if is_conflict else basic["category"],
             "quantity": basic.get("net_quantity"),
-            "ingredients_text": profile["food"]["ingredients_text"],
-            "nutritional_info": profile["food"]["nutritional_summary"],
+            "ingredients_text": None if is_conflict else profile["food"]["ingredients_text"],
+            "nutritional_info": None if is_conflict else profile["food"]["nutritional_summary"],
             "country_of_origin": profile["manufacturer"]["country_of_origin"],
-            "status_message": f"Product identified across {len(provider_records)} verified source(s).",
+            "status_message": msg_done,
             "sources_checked": list(dict.fromkeys(sources_checked)),
             "processing_stages": stages,
             "processing_time_ms": elapsed_ms,
             "search_telemetry": search_telemetry,
             "profile": profile,
-            "raw_payload": {"image_url": basic["image_front_url"], "sources_count": len(provider_records)},
+            "raw_payload": {"image_url": basic["image_front_url"], "sources_count": len(profile.get("sources") or [])},
         }
 
     cfg_err = search_telemetry.get("configuration_error") if not search_telemetry.get("configured") else None
     if cfg_err:
-        status_msg = f"Product unavailable in open barcode databases. {cfg_err} Activating OCR identification."
+        status_msg = f"Product not found — additional evidence required. ({cfg_err}) Activating OCR identification."
     elif network_errors:
-        status_msg = "External product databases unreachable. Activating OCR identification."
+        status_msg = "Product not found — additional evidence required. External databases unreachable; Activating OCR identification."
     else:
-        status_msg = "Product unavailable across barcode databases and live web search. Activating OCR identification."
+        status_msg = "Product not found — additional evidence required. Activating OCR identification."
 
     await _emit_stage(
         stages,

@@ -1,10 +1,12 @@
+from datetime import datetime, timezone
 import uuid
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import EcommerceEvidence, Investigation, PurchaseReceipt, User
+from app.models import EcommerceEvidence, Investigation, LicenseVerificationRecord, PurchaseReceipt, User
 from app.schemas import CrossVerifyRequest, EcommerceListingRequest, ReceiptManualRequest
 from app.security import (
     get_current_user,
@@ -14,6 +16,12 @@ from app.security import (
     validate_safe_external_url,
 )
 from app.services.ocr_pipeline import parse_receipt_text, run_ocr
+from app.services.official_verification_service import (
+    inspect_official_licenses_for_investigation,
+    validate_bis_crs_format,
+    validate_cdsco_rc_format,
+    validate_fssai_format,
+)
 from app.services.quad_verifier import run_quad_layer_comparison
 
 settings = get_settings()
@@ -219,3 +227,68 @@ def compare_quad_layers(
     )
 
     return run_quad_layer_comparison(decls, bc_dict, ecom_dict, rec_dict)
+
+
+class OfficialLicenseVerifyBody(BaseModel):
+    investigation_id: int
+    authority: str  # FSSAI, BIS, CDSCO
+    detected_number: str
+    verification_status: str  # manually_verified_portal, verification_failed
+    evidence_notes: str = ""
+
+
+@router.get("/api/verification/official-license/{investigation_id}")
+def get_official_license_status(
+    investigation_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    inv = db.query(Investigation).filter(Investigation.id == investigation_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Investigation not found.")
+    return inspect_official_licenses_for_investigation(inv, db)
+
+
+@router.post("/api/verification/official-license")
+def record_official_license_verification(
+    payload: OfficialLicenseVerifyBody,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    inv = db.query(Investigation).filter(Investigation.id == payload.investigation_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Investigation not found.")
+    auth = payload.authority.strip().upper()
+    if auth not in ("FSSAI", "BIS", "CDSCO"):
+        raise HTTPException(status_code=400, detail="Authority must be FSSAI, BIS, or CDSCO.")
+    if payload.verification_status not in ("manually_verified_portal", "verification_failed"):
+        raise HTTPException(status_code=400, detail="Invalid verification_status.")
+
+    if auth == "FSSAI":
+        fmt = validate_fssai_format(payload.detected_number)
+        pname, purl, ltype = "FSSAI FoSCoS Official Verification Portal", "https://foscos.fssai.gov.in", "14-digit FSSAI License"
+    elif auth == "BIS":
+        fmt = validate_bis_crs_format(payload.detected_number)
+        pname, purl, ltype = "BIS Compulsory Registration Scheme Portal", "https://www.crsbis.in/BIS/", "BIS CRS R-Number"
+    else:
+        fmt = validate_cdsco_rc_format(payload.detected_number)
+        pname, purl, ltype = "CDSCO SUGAM Portal", "https://cdscosugam.gov.in/", "CDSCO Cosmetic RC"
+
+    rec = LicenseVerificationRecord(
+        investigation_id=inv.id,
+        authority=auth,
+        license_type=ltype,
+        detected_number=payload.detected_number.strip(),
+        format_valid=bool(fmt["valid_format"]),
+        portal_name=pname,
+        portal_url=purl,
+        verification_status=payload.verification_status,
+        evidence_notes=payload.evidence_notes.strip() or f"Verified via {pname}",
+        verified_by_user_id=current_user.id,
+        verified_at=datetime.now(timezone.utc),
+    )
+    db.add(rec)
+    db.commit()
+    log_audit(db, "official_license_verify", "investigation", inv.id, current_user.id, {"authority": auth, "status": payload.verification_status}, request)
+    return inspect_official_licenses_for_investigation(inv, db)

@@ -7,6 +7,17 @@ export function cn(...inputs: ClassValue[]) {
 
 export function formatStatusLabel(status: string | undefined): string {
   if (!status) return 'Pending'
+  const exactMap: Record<string, string> = {
+    passed: 'Pass',
+    potential_violation: 'Potential Non-Compliance',
+    missing_evidence: 'Needs Verification',
+    unreadable_information: 'Needs Verification',
+    manual_review_required: 'Human Review Required',
+    not_applicable: 'Not Applicable',
+    not_evaluated: 'Measurement Required',
+    measurement_required: 'Measurement Required',
+  }
+  if (exactMap[status]) return exactMap[status]
   return status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
@@ -23,6 +34,8 @@ export function statusColorClasses(status: string | undefined): string {
     case 'unreadable_information':
     case 'manual_review_required':
     case 'review_pending':
+    case 'not_evaluated':
+    case 'measurement_required':
       return 'bg-amber-500/15 text-amber-400 border-amber-500/30'
     case 'not_applicable':
     default:

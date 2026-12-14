@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ShieldAlert, Sparkles, UserCheck } from 'lucide-react'
 import { Button, Card, Input, Select, Badge } from '@/components/ui/primitives'
@@ -8,7 +8,6 @@ const DEMO_ACCOUNTS = [
   { email: 'consumer.demo@niyam360.in', role: 'Consumer Mode', desc: 'Scan products, upload receipts, check overcharging & complaints.' },
   { email: 'inspector.demo@niyam360.in', role: 'Inspector Mode', desc: 'Full evidence review, confirm violations, batch intelligence & official PDFs.' },
   { email: 'manufacturer.demo@niyam360.in', role: 'Manufacturer Mode', desc: 'Pre-print validation & Compliance Repair Studio.' },
-  { email: 'admin.demo@niyam360.in', role: 'Admin Sandbox Mode', desc: 'Manage demo users, rule library & audit logs.' },
 ]
 
 export const AuthPage: React.FC = () => {
@@ -21,6 +20,12 @@ export const AuthPage: React.FC = () => {
   const [organization, setOrganization] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [autofillGuard, setAutofillGuard] = useState(true)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAutofillGuard(false), 400)
+    return () => window.clearTimeout(timer)
+  }, [mode])
 
   const { login, register, loginDemo } = useAuth()
   const navigate = useNavigate()
@@ -77,14 +82,14 @@ export const AuthPage: React.FC = () => {
             <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-1">
               <button
                 type="button"
-                onClick={() => setMode('login')}
+                onClick={() => { setMode('login'); setEmail(''); setPassword(''); setAutofillGuard(true) }}
                 className={`flex-1 rounded-md py-1.5 text-sm font-medium cursor-pointer ${mode === 'login' ? 'bg-sky-500 text-slate-950' : 'text-[var(--text-secondary)]'}`}
               >
                 Sign In
               </button>
               <button
                 type="button"
-                onClick={() => setMode('register')}
+                onClick={() => { setMode('register'); setEmail(''); setPassword(''); setAutofillGuard(true) }}
                 className={`flex-1 rounded-md py-1.5 text-sm font-medium cursor-pointer ${mode === 'register' ? 'bg-sky-500 text-slate-950' : 'text-[var(--text-secondary)]'}`}
               >
                 Register
@@ -97,12 +102,19 @@ export const AuthPage: React.FC = () => {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
               {mode === 'register' && (
                 <>
                   <div>
                     <label className="mb-1 block text-xs text-[var(--text-secondary)]">Full Name</label>
-                    <Input value={fullName} onChange={(e) => setFullName(e.target.value)} required placeholder="e.g. Ananya Rao" />
+                    <Input
+                      name="niyam_register_full_name"
+                      autoComplete="off"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      required
+                      placeholder="e.g. Ananya Rao"
+                    />
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
@@ -114,18 +126,45 @@ export const AuthPage: React.FC = () => {
                     </div>
                     <div>
                       <label className="mb-1 block text-xs text-[var(--text-secondary)]">Organization (Optional)</label>
-                      <Input value={organization} onChange={(e) => setOrganization(e.target.value)} placeholder="Company or Consumer" />
+                      <Input
+                        name="niyam_register_org"
+                        autoComplete="off"
+                        value={organization}
+                        onChange={(e) => setOrganization(e.target.value)}
+                        placeholder="Company or Consumer"
+                      />
                     </div>
                   </div>
                 </>
               )}
               <div>
                 <label className="mb-1 block text-xs text-[var(--text-secondary)]">Email Address</label>
-                <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="name@example.com" />
+                <Input
+                  type="email"
+                  name="niyam_auth_email"
+                  autoComplete="off"
+                  readOnly={autofillGuard}
+                  onFocus={() => setAutofillGuard(false)}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  placeholder="Enter your email"
+                />
               </div>
               <div>
                 <label className="mb-1 block text-xs text-[var(--text-secondary)]">Password</label>
-                <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} placeholder="••••••••" />
+                <Input
+                  type="password"
+                  name="niyam_auth_password"
+                  autoComplete="new-password"
+                  readOnly={autofillGuard}
+                  onFocus={() => setAutofillGuard(false)}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  minLength={6}
+                  placeholder="Enter your password"
+                />
               </div>
               <Button type="submit" className="w-full" disabled={submitting}>
                 {submitting ? 'Authenticating...' : mode === 'login' ? 'Sign In' : 'Create Account'}

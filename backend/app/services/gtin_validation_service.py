@@ -11,9 +11,18 @@ def compute_gtin_check_digit(body_digits: str) -> int:
 
 
 def verify_gtin_checksum(digits: str) -> bool:
-    if not digits.isdigit() or len(digits) < 2:
+    if not digits.isdigit() or len(digits) not in (8, 12, 13, 14):
         return False
     return int(digits[-1]) == compute_gtin_check_digit(digits[:-1])
+
+
+def are_gtins_equivalent(code_a: Optional[str], code_b: Optional[str]) -> bool:
+    """Compare two barcode strings using validated canonical GTIN-14 equivalence."""
+    a = re.sub(r"\D", "", str(code_a or ""))
+    b = re.sub(r"\D", "", str(code_b or ""))
+    if not a or not b:
+        return False
+    return a.zfill(14) == b.zfill(14)
 
 
 def expand_upce_to_upca(upce: str) -> Optional[str]:

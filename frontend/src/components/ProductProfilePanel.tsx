@@ -64,9 +64,10 @@ export const ProductProfilePanel: React.FC<{
   searchTelemetry?: any
   processingTimeMs?: number
   capturedImageUrl?: string
+  capturedSide?: string
   onCaptureLabel?: () => void
   onSavedToKb?: (msg: string) => void
-}> = ({ profile, compliancePreview, searchTelemetry, processingTimeMs, capturedImageUrl, onCaptureLabel, onSavedToKb }) => {
+}> = ({ profile, compliancePreview, searchTelemetry, processingTimeMs, capturedImageUrl, capturedSide, onCaptureLabel, onSavedToKb }) => {
   const { user } = useAuth()
   const [activeTab, setActiveTab] = useState<TabKey>('overview')
   const [activeImage, setActiveImage] = useState<'front' | 'ingredients' | 'nutrition'>('front')
@@ -84,18 +85,57 @@ export const ProductProfilePanel: React.FC<{
   const prov = profile.field_provenance || {}
   const conflicts: any[] = profile.conflicts || []
   const sources: any[] = profile.sources || []
+  const confirmedSources: any[] = profile.confirmed_sources || sources
+  const conflictingSources: any[] = profile.conflicting_sources || []
+  const rejectedSources: any[] = profile.rejected_sources || []
+  const unavailableSources: any[] = profile.unavailable_sources || searchTelemetry?.unavailable_sources || []
+  const identityCandidates: any[] = profile.identity_candidates || []
+  const physicalDecls = profile.physical_declarations || {}
+  const onlineRef = profile.online_reference || {}
+  const verificationRows: any[] = profile.verification_comparison || []
+  const unverifiedCandidates: any[] = profile.unverified_candidates || []
+  const identStatus: string =
+    profile.identification_status || (profile.identified ? 'Exact identifier match' : 'Product not found')
+  const identityConflict = Boolean(profile.identity_conflict || identStatus === 'Conflicting product identities')
+  const hasCriticalConflict = identityConflict || identStatus === 'Multiple conflicting records'
+  const saveToKbAllowed = Boolean(profile.identified && !identityConflict && profile.save_to_kb_allowed !== false)
+  const confirmedSourcesCount: number =
+    typeof profile.supporting_sources_count === 'number'
+      ? profile.supporting_sources_count
+      : (typeof profile.confirmed_sources_count === 'number' ? profile.confirmed_sources_count : confirmedSources.length)
+  const conflictingSourcesCount: number =
+    typeof profile.conflicting_sources_count === 'number' ? profile.conflicting_sources_count : conflictingSources.length
+  const rejectedSourcesCount: number =
+    typeof profile.rejected_sources_count === 'number' ? profile.rejected_sources_count : rejectedSources.length
+  const unavailableSourcesCount: number =
+    typeof profile.unavailable_sources_count === 'number' ? profile.unavailable_sources_count : unavailableSources.length
 
-  const imageChoices = [
-    { key: 'front' as const, label: 'Front', url: basic.image_front_url },
-    { key: 'ingredients' as const, label: 'Ingredients', url: basic.image_ingredients_url },
-    { key: 'nutrition' as const, label: 'Nutrition', url: basic.image_nutrition_url },
-  ].filter((x) => !!x.url)
+  const imageChoices = identityConflict
+    ? []
+    : [
+      { key: 'front' as const, label: 'Front', url: basic.image_front_url },
+      { key: 'ingredients' as const, label: 'Ingredients', url: basic.image_ingredients_url },
+      { key: 'nutrition' as const, label: 'Nutrition', url: basic.image_nutrition_url },
+    ].filter((x) => !!x.url)
 
-  const currentImgUrl =
-    (activeImage === 'ingredients' && basic.image_ingredients_url) ||
-    (activeImage === 'nutrition' && basic.image_nutrition_url) ||
-    basic.image_front_url ||
-    (capturedImageUrl ? resolveApiUrl(capturedImageUrl) : null)
+  const verifiedExternalImg =
+    identityConflict
+      ? null
+      : (activeImage === 'ingredients' && basic.image_ingredients_url) ||
+      (activeImage === 'nutrition' && basic.image_nutrition_url) ||
+      basic.image_front_url ||
+      null
+
+  const fallbackCapturedImg = capturedImageUrl ? resolveApiUrl(capturedImageUrl) : null
+  const currentImgUrl = verifiedExternalImg || fallbackCapturedImg
+  const showingBarcodeCaptureOnly = !verifiedExternalImg && !!fallbackCapturedImg && (capturedSide === 'barcode' || identityConflict)
+  const imageBoxLabel = verifiedExternalImg
+    ? `Verified Product Image (${activeImage})`
+    : showingBarcodeCaptureOnly
+      ? 'Barcode Evidence Image (Not Front Packaging)'
+      : fallbackCapturedImg
+        ? `Uploaded Package Image (${capturedSide || 'capture'})`
+        : 'Product Image'
 
   const handleSaveKb = async () => {
     setSavingKb(true)
@@ -167,15 +207,21 @@ export const ProductProfilePanel: React.FC<{
     <Card className="space-y-5 border-sky-500/30">
       {/* Top Product Hero Header */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
-        {/* Large Product Image */}
+        {/* Product / Evidence Image */}
         <div className="md:col-span-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-[var(--text-secondary)]">{imageBoxLabel}</span>
+            {showingBarcodeCaptureOnly && <Badge tone="warning">Barcode Evidence</Badge>}
+          </div>
           <div className="flex h-56 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-slate-950 p-2">
             {currentImgUrl ? (
-              <img src={currentImgUrl} alt={basic.product_name} className="max-h-full max-w-full object-contain rounded" />
+              <img src={currentImgUrl} alt={imageBoxLabel} className="max-h-full max-w-full object-contain rounded" />
             ) : (
-              <div className="flex flex-col items-center text-center text-xs text-slate-500">
+              <div className="flex flex-col items-center text-center text-xs text-slate-500 px-3">
                 <Package className="mb-2 h-10 w-10 text-slate-600" />
-                No database product image available
+                {identityConflict
+                  ? 'Front packaging image required to resolve conflicting identities'
+                  : 'No confirmed front packaging image available'}
               </div>
             )}
           </div>
@@ -186,9 +232,8 @@ export const ProductProfilePanel: React.FC<{
                   key={ic.key}
                   type="button"
                   onClick={() => setActiveImage(ic.key)}
-                  className={`flex-1 rounded border px-2 py-1 text-[11px] cursor-pointer ${
-                    activeImage === ic.key ? 'border-sky-400 bg-sky-500/15 text-sky-300' : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
-                  }`}
+                  className={`flex-1 rounded border px-2 py-1 text-[11px] cursor-pointer ${activeImage === ic.key ? 'border-sky-400 bg-sky-500/15 text-sky-300' : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                    }`}
                 >
                   {ic.label}
                 </button>
@@ -201,13 +246,21 @@ export const ProductProfilePanel: React.FC<{
         <div className="md:col-span-8 flex flex-col justify-between space-y-3">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              {profile.identified ? (
+              {identityConflict ? (
+                <Badge tone="warning">
+                  <AlertTriangle className="h-3 w-3" /> Product identity requires verification
+                </Badge>
+              ) : identStatus === 'Multiple conflicting records' ? (
+                <Badge tone="warning">
+                  <AlertTriangle className="h-3 w-3" /> Product identity requires verification (Multiple conflicting records)
+                </Badge>
+              ) : profile.identified ? (
                 <Badge tone="success">
-                  <CheckCircle2 className="h-3 w-3" /> Product Identified
+                  <CheckCircle2 className="h-3 w-3" /> {identStatus}
                 </Badge>
               ) : (
-                <Badge tone="warning">
-                  <Info className="h-3 w-3" /> Product Not Yet Identified
+                <Badge tone={identStatus === 'Invalid barcode' || identStatus === 'Barcode unreadable' ? 'danger' : 'warning'}>
+                  <Info className="h-3 w-3" /> {identStatus}
                 </Badge>
               )}
               {basic.barcode && (
@@ -215,7 +268,7 @@ export const ProductProfilePanel: React.FC<{
                   {basic.barcode_format || 'GTIN'}: {basic.barcode}
                 </Badge>
               )}
-              {food.veg_non_veg && (
+              {!identityConflict && food.veg_non_veg && (
                 <Badge tone={food.veg_non_veg === 'Vegetarian' ? 'success' : 'danger'}>
                   <Leaf className="h-3 w-3" /> {food.veg_non_veg}
                 </Badge>
@@ -227,9 +280,11 @@ export const ProductProfilePanel: React.FC<{
               )}
             </div>
 
-            <h2 className="font-display text-2xl font-bold leading-snug">{basic.product_name}</h2>
-            <div className="text-xs text-[var(--text-secondary)]">
-              Brand: <strong className="text-[var(--text-primary)]">{basic.brand || 'Unavailable'}</strong> • Category:{' '}
+            <h2 className="font-display text-2xl font-bold leading-snug break-words">
+              {identityConflict ? 'Product identity requires verification' : basic.product_name}
+            </h2>
+            <div className="text-xs text-[var(--text-secondary)] break-words">
+              Brand: <strong className="text-[var(--text-primary)]">{basic.brand || 'Unverified'}</strong> • Category:{' '}
               <strong className="text-[var(--text-primary)]">{basic.category}</strong>
               {basic.subcategory ? ` (${basic.subcategory})` : ''}
               {basic.variant ? ` • Variant: ${basic.variant}` : ''}
@@ -248,13 +303,23 @@ export const ProductProfilePanel: React.FC<{
               <div className="text-[11px] text-[var(--text-secondary)]">Net Quantity</div>
               <div className="mt-0.5 font-mono-tech font-bold">{basic.net_quantity || 'Unavailable'}</div>
             </div>
-            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-2.5">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-2.5 min-w-0">
               <div className="text-[11px] text-[var(--text-secondary)]">Country of Origin</div>
-              <div className="mt-0.5 font-semibold truncate">{mfg.country_of_origin || 'Unavailable'}</div>
+              <div className="mt-0.5 font-semibold break-words">{mfg.country_of_origin || 'Not available.'}</div>
             </div>
-            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-2.5">
-              <div className="text-[11px] text-[var(--text-secondary)]">Sources Matched</div>
-              <div className="mt-0.5 font-mono-tech font-bold text-indigo-400">{sources.length}</div>
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-2.5 min-w-0">
+              <div className="text-[11px] text-[var(--text-secondary)]">Supporting Sources</div>
+              <div className="mt-0.5 font-mono-tech font-bold text-indigo-400">
+                {confirmedSourcesCount}
+                {conflictingSourcesCount > 0 ? ` (${conflictingSourcesCount} conflicting)` : ''}
+              </div>
+              {(rejectedSourcesCount > 0 || unavailableSourcesCount > 0) && (
+                <div className="mt-0.5 text-[10px] text-[var(--text-secondary)]">
+                  {rejectedSourcesCount > 0 ? `${rejectedSourcesCount} rejected` : ''}
+                  {rejectedSourcesCount > 0 && unavailableSourcesCount > 0 ? ' • ' : ''}
+                  {unavailableSourcesCount > 0 ? `${unavailableSourcesCount} unavailable` : ''}
+                </div>
+              )}
             </div>
           </div>
 
@@ -271,8 +336,57 @@ export const ProductProfilePanel: React.FC<{
             </div>
           )}
 
-          {/* Compliance Banner when barcode-only */}
-          {profile.compliance_banner && (
+          {/* Conflicting Product Identities Alert + Side-by-Side Candidate Cards */}
+          {identityConflict && (
+            <div className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3.5 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-amber-300 flex items-center gap-1.5">
+                  <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
+                  Conflicting product identities detected. Additional evidence is required.
+                </div>
+                {onCaptureLabel && (
+                  <Button size="sm" variant="primary" onClick={onCaptureLabel}>
+                    <Camera className="h-3.5 w-3.5" /> Upload Front Packaging Image
+                  </Button>
+                )}
+              </div>
+              <p className="text-[11px] text-amber-100/90">
+                Multiple external sources associate GTIN <span className="font-mono-tech">{basic.barcode}</span> with different products.
+                Dependent declarations (dietary status, ingredients, nutrients, compliance checks) are held as unverified until physical front-package evidence resolves the match.
+              </p>
+              {identityCandidates.length > 0 && (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {identityCandidates.map((cand: any) => (
+                    <div key={cand.candidate_index} className="rounded-lg border border-amber-500/30 bg-[var(--bg-secondary)] p-3 space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <Badge tone="warning">Candidate #{cand.candidate_index}</Badge>
+                        {cand.veg_non_veg && <Badge tone="neutral">{cand.veg_non_veg}</Badge>}
+                      </div>
+                      <div className="font-semibold text-[var(--text-primary)] break-words">{cand.product_name}</div>
+                      <div className="text-[11px] text-[var(--text-secondary)] break-words">
+                        Brand: {cand.brand || 'N/A'} • Barcode: <span className="font-mono-tech">{cand.barcode}</span>
+                        {cand.net_quantity ? ` • Qty: ${cand.net_quantity}` : ''}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-secondary)] break-words">{cand.supporting_evidence}</div>
+                      {(cand.sources || []).map((src: any, sIdx: number) => (
+                        <div key={sIdx} className="text-[11px]">
+                          <span className="text-sky-300">{src.website_name || src.provider}</span>
+                          {src.url && (
+                            <a href={src.url} target="_blank" rel="noreferrer" className="block break-all text-sky-400 hover:underline">
+                              {src.url}
+                            </a>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Compliance Banner when barcode-only (non-conflicting) */}
+          {profile.compliance_banner && !identityConflict && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
               <span>{profile.compliance_banner}</span>
               {onCaptureLabel && (
@@ -285,10 +399,26 @@ export const ProductProfilePanel: React.FC<{
 
           {/* Knowledge Base Save & Catalog Import */}
           <div className="flex flex-wrap items-center gap-2">
-            {profile.identified && basic.barcode && (
-              <Button size="sm" variant="secondary" onClick={handleSaveKb} disabled={savingKb}>
-                <BookmarkPlus className="h-3.5 w-3.5" /> {savingKb ? 'Saving...' : 'Save Verified Product to Knowledge Base'}
+            {basic.barcode && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={handleSaveKb}
+                disabled={savingKb || !saveToKbAllowed}
+                title={!saveToKbAllowed ? 'Resolve conflicting or unverified product identity before saving' : undefined}
+              >
+                <BookmarkPlus className="h-3.5 w-3.5" />{' '}
+                {savingKb ? 'Saving...' : 'Save Verified Product to Knowledge Base'}
               </Button>
+            )}
+            {!saveToKbAllowed && basic.barcode && (
+              <span className="text-[11px] text-amber-300">
+                {identityConflict
+                  ? 'Save disabled until conflicting identities are resolved.'
+                  : hasCriticalConflict
+                    ? 'Verify product details before saving.'
+                    : 'Only verified single-identity products can be saved.'}
+              </span>
             )}
             {canImportCatalog && (
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs hover:border-sky-400">
@@ -309,11 +439,10 @@ export const ProductProfilePanel: React.FC<{
             key={t.key}
             type="button"
             onClick={() => setActiveTab(t.key)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer transition ${
-              activeTab === t.key
-                ? 'bg-sky-500 text-slate-950 font-semibold'
-                : 'text-[var(--text-secondary)] hover:bg-slate-800/50 hover:text-[var(--text-primary)]'
-            }`}
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer transition ${activeTab === t.key
+              ? 'bg-sky-500 text-slate-950 font-semibold'
+              : 'text-[var(--text-secondary)] hover:bg-slate-800/50 hover:text-[var(--text-primary)]'
+              }`}
           >
             {t.label}
           </button>
@@ -323,23 +452,115 @@ export const ProductProfilePanel: React.FC<{
       {/* Tab Content */}
       <div className="text-xs">
         {activeTab === 'overview' && (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {[
-              ['Product Name', basic.product_name, prov.product_name?.status],
-              ['Brand', basic.brand || 'Unavailable', prov.brand?.status],
-              ['Category / Subcategory', `${basic.category}${basic.subcategory ? ` • ${basic.subcategory}` : ''}`, prov.category?.status],
-              ['Package Type', basic.package_type || 'Unavailable', prov.package_type?.status],
-              ['GTIN-14 Normalized', basic.gtin_14 || 'Unavailable', basic.gtin_14 ? 'database_verified' : 'information_unavailable'],
-              ['Net Quantity', basic.net_quantity || 'Unavailable', prov.net_quantity?.status],
-            ].map(([lbl, val, st]) => (
-              <div key={String(lbl)} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg-secondary)] p-3">
-                <div>
-                  <div className="text-[11px] text-[var(--text-secondary)]">{lbl}</div>
-                  <div className="font-medium mt-0.5">{val}</div>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {[
+                ['Product Name', basic.product_name, prov.product_name?.status],
+                ['Brand', basic.brand || 'Not available.', prov.brand?.status],
+                ['Category / Subcategory', `${basic.category}${basic.subcategory ? ` • ${basic.subcategory}` : ''}`, prov.category?.status],
+                ['Package Type', basic.package_type || 'Not available.', prov.package_type?.status],
+                ['GTIN-14 Normalized', basic.gtin_14 || 'Not available.', basic.gtin_14 ? 'database_verified' : 'information_unavailable'],
+                ['Net Quantity', basic.net_quantity || 'Not available.', prov.net_quantity?.status],
+              ].map(([lbl, val, st]) => (
+                <div key={String(lbl)} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-secondary)] p-3 min-w-0">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] text-[var(--text-secondary)]">{lbl}</div>
+                    <div className="font-medium mt-0.5 break-words">{val}</div>
+                  </div>
+                  <ProvenanceBadge status={st as string} />
                 </div>
-                <ProvenanceBadge status={st as string} />
+              ))}
+            </div>
+
+            {/* Section 8: Three Strictly Separated Information Sections */}
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              <div className="rounded-xl border border-emerald-500/25 bg-[var(--bg-secondary)] p-3.5 space-y-2 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-emerald-300">Section A — Actual Packaging Declarations</span>
+                  <Badge tone="success">Physical Label</Badge>
+                </div>
+                {Object.keys(physicalDecls).filter((k) => physicalDecls[k] !== undefined && physicalDecls[k] !== null && String(physicalDecls[k]).trim() !== '').length > 0 ? (
+                  <div className="space-y-1.5">
+                    {Object.entries(physicalDecls)
+                      .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '')
+                      .map(([k, v]) => (
+                        <div key={k} className="flex flex-wrap justify-between gap-2 border-b border-[var(--border-subtle)]/50 pb-1">
+                          <span className="text-[var(--text-secondary)] capitalize">{k.replace(/_/g, ' ')}</span>
+                          <span className="font-mono-tech break-words text-right max-w-full">{typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>
+                        </div>
+                      ))}
+                  </div>
+                ) : (
+                  <div className="text-[var(--text-secondary)]">Unable to verify from uploaded image — scan or upload physical packaging sides.</div>
+                )}
               </div>
-            ))}
+
+              <div className="rounded-xl border border-sky-500/25 bg-[var(--bg-secondary)] p-3.5 space-y-2 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-sky-300">Section B — Online Reference Information</span>
+                  <Badge tone="info">Supporting Reference</Badge>
+                </div>
+                <div className="space-y-1.5">
+                  {[
+                    ['Product Name', onlineRef.product_name],
+                    ['Brand', onlineRef.brand],
+                    ['Net Quantity', onlineRef.net_quantity],
+                    ['Reference MRP', onlineRef.reference_mrp],
+                    ['Selling Price', onlineRef.online_selling_price],
+                    ['Country of Origin', onlineRef.country_of_origin],
+                    ['Reference Source(s)', (onlineRef.sources || []).map((s: any) => s.website_name || s.provider).filter(Boolean).join(', ')],
+                  ].map(([k, v]) => (
+                    <div key={String(k)} className="flex flex-wrap justify-between gap-2 border-b border-[var(--border-subtle)]/50 pb-1">
+                      <span className="text-[var(--text-secondary)]">{k}</span>
+                      <span className="font-mono-tech break-words text-right max-w-full">{v || 'Not available.'}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {verificationRows.length > 0 && (
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3.5 space-y-2 overflow-x-auto">
+                <div className="font-semibold text-[var(--text-primary)]">Section C — Verification Results (Physical vs Online Reference)</div>
+                <table className="w-full text-left border-collapse text-[11px]">
+                  <thead>
+                    <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                      <th className="py-1.5 pr-3">Field</th>
+                      <th className="py-1.5 pr-3">Actual Packaging</th>
+                      <th className="py-1.5 pr-3">Online Reference</th>
+                      <th className="py-1.5 pr-3">Match Status</th>
+                      <th className="py-1.5">Explanation</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {verificationRows.map((vr, idx) => (
+                      <tr key={idx} className="border-b border-[var(--border-subtle)]/40 align-top">
+                        <td className="py-2 pr-3 font-semibold whitespace-nowrap">{vr.field_label || vr.field}</td>
+                        <td className="py-2 pr-3 font-mono-tech break-words">{vr.physical_value || 'Not available.'}</td>
+                        <td className="py-2 pr-3 font-mono-tech break-words">{vr.online_value || 'Not available.'}</td>
+                        <td className="py-2 pr-3 whitespace-nowrap">
+                          <Badge tone={vr.match_status === 'matched' || vr.match_status === 'match' ? 'success' : vr.match_status === 'mismatch' || vr.match_status === 'difference_requires_verification' ? 'warning' : 'neutral'}>
+                            {String(vr.match_status || '').replace(/_/g, ' ')}
+                          </Badge>
+                        </td>
+                        <td className="py-2 text-[var(--text-secondary)] break-words min-w-[200px]">{vr.explanation}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {unverifiedCandidates.length > 0 && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 space-y-1.5">
+                <div className="font-semibold text-amber-300">Unverified Search Candidates (Not Accepted as Exact GTIN Match)</div>
+                {unverifiedCandidates.map((uc, idx) => (
+                  <div key={idx} className="text-[11px] text-amber-100/90 break-words">
+                    • {uc.product_name || uc.website_name || 'Candidate'} — {uc.source_url || uc.provider}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -360,11 +581,11 @@ export const ProductProfilePanel: React.FC<{
                   <div key={i} className="rounded-lg bg-[var(--bg-secondary)] p-3 flex justify-between items-center gap-2">
                     <div className="min-w-0">
                       <div className="font-semibold">{pr.type}</div>
-                      <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                      <div className="text-[11px] text-[var(--text-secondary)] break-words">
                         {pr.source} • {pr.date}
                       </div>
                       {pr.url && (
-                        <a href={pr.url} target="_blank" rel="noreferrer" className="text-[11px] text-sky-400 hover:underline truncate block">
+                        <a href={pr.url} target="_blank" rel="noreferrer" className="text-[11px] text-sky-400 hover:underline break-all block">
                           {pr.url}
                         </a>
                       )}
@@ -435,12 +656,12 @@ export const ProductProfilePanel: React.FC<{
               ['Consumer Care Phone / Email', [mfg.consumer_care_number, mfg.consumer_care_email].filter(Boolean).join(' | '), prov.consumer_care_number?.status],
               ['Official Website', mfg.official_website, mfg.official_website ? 'database_verified' : 'information_unavailable'],
             ].map(([lbl, val, st]) => (
-              <div key={String(lbl)} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg-secondary)] p-3">
-                <div className="min-w-0">
+              <div key={String(lbl)} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-secondary)] p-3 min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="text-[11px] text-[var(--text-secondary)] flex items-center gap-1">
-                    <Building2 className="h-3 w-3" /> {lbl}
+                    <Building2 className="h-3 w-3 shrink-0" /> {lbl}
                   </div>
-                  <div className="mt-0.5 font-medium truncate">{val || 'Unavailable'}</div>
+                  <div className="mt-0.5 font-medium break-words">{val || 'Not available.'}</div>
                 </div>
                 <ProvenanceBadge status={st as string} />
               </div>
@@ -486,18 +707,26 @@ export const ProductProfilePanel: React.FC<{
                   {(compliancePreview.findings || [])
                     .filter((f: any) => f.status !== 'not_applicable')
                     .map((f: any) => (
-                      <div key={f.rule_code} className="flex items-start justify-between gap-2 rounded-lg bg-[var(--bg-secondary)] p-2.5">
-                        <div>
-                          <div className="font-semibold">{f.what_was_checked}</div>
-                          <div className="text-[11px] text-[var(--text-secondary)]">{f.legal_reference} — {f.explanation}</div>
+                      <div key={f.rule_code} className="flex flex-wrap items-start justify-between gap-2 rounded-lg bg-[var(--bg-secondary)] p-2.5">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="font-semibold break-words">
+                            {f.what_was_checked}{' '}
+                            <span className="font-mono-tech text-[10px] text-sky-400">({f.rule_code} v{f.rule_version})</span>
+                          </div>
+                          <div className="text-[11px] text-indigo-300">{f.government_authority || 'Department of Consumer Affairs'}</div>
+                          <div className="text-[11px] text-[var(--text-secondary)] break-words">
+                            {f.legal_reference}{f.official_document_ref ? ` (${f.official_document_ref})` : ''} — {f.explanation}
+                          </div>
                         </div>
-                        <Badge tone={f.status === 'passed' ? 'success' : f.status === 'potential_violation' ? 'danger' : 'warning'}>
-                          {f.status.replace(/_/g, ' ')}
+                        <Badge tone={f.status === 'passed' ? 'success' : f.status === 'potential_violation' ? 'danger' : f.status === 'not_evaluated' ? 'neutral' : 'warning'}>
+                          {f.status_display || f.compliance_status || f.status.replace(/_/g, ' ')}
                         </Badge>
                       </div>
                     ))}
                 </div>
-                <p className="text-[11px] text-[var(--text-secondary)]">{compliancePreview.disclaimer}</p>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  {compliancePreview.score_explanation || compliancePreview.disclaimer}
+                </p>
               </>
             ) : (
               <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-200">
@@ -509,6 +738,25 @@ export const ProductProfilePanel: React.FC<{
 
         {activeTab === 'sources' && (
           <div className="space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2">
+                <div className="text-[var(--text-secondary)]">Supporting Sources</div>
+                <div className="font-mono-tech font-bold text-emerald-300 text-sm">{confirmedSourcesCount}</div>
+              </div>
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2">
+                <div className="text-[var(--text-secondary)]">Conflicting Sources</div>
+                <div className="font-mono-tech font-bold text-amber-300 text-sm">{conflictingSourcesCount}</div>
+              </div>
+              <div className="rounded-lg border border-rose-500/30 bg-rose-500/5 px-3 py-2">
+                <div className="text-[var(--text-secondary)]">Rejected Records</div>
+                <div className="font-mono-tech font-bold text-rose-300 text-sm">{rejectedSourcesCount}</div>
+              </div>
+              <div className="rounded-lg border border-slate-500/30 bg-slate-500/5 px-3 py-2">
+                <div className="text-[var(--text-secondary)]">Unavailable Sources</div>
+                <div className="font-mono-tech font-bold text-slate-300 text-sm">{unavailableSourcesCount}</div>
+              </div>
+            </div>
+
             {searchTelemetry && (
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -533,16 +781,19 @@ export const ProductProfilePanel: React.FC<{
               </div>
             )}
 
-            {sources.length > 0 ? (
-              <div className="space-y-2">
-                {sources.map((s, idx) => (
+            <div className="space-y-2">
+              <div className="font-semibold text-emerald-300">
+                Confirmed Supporting Sources ({confirmedSources.length})
+              </div>
+              {confirmedSources.length > 0 ? (
+                confirmedSources.map((s, idx) => (
                   <div key={idx} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-secondary)] p-3">
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="font-semibold flex items-center gap-1.5">
                         <Database className="h-3.5 w-3.5 text-sky-400 shrink-0" /> {s.website_name || s.provider}
                       </div>
                       {s.url && (
-                        <a href={s.url} target="_blank" rel="noreferrer" className="block truncate text-[11px] text-sky-400 hover:underline">
+                        <a href={s.url} target="_blank" rel="noreferrer" className="block break-all text-[11px] text-sky-400 hover:underline">
                           {s.url}
                         </a>
                       )}
@@ -552,15 +803,83 @@ export const ProductProfilePanel: React.FC<{
                         {s.last_updated ? ` • Updated: ${String(s.last_updated).slice(0, 19).replace('T', ' ')}` : ''}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {s.exact_barcode_match && <Badge tone="success">Exact GTIN Match</Badge>}
                       <ProvenanceBadge status={s.verification_status} />
                     </div>
                   </div>
+                ))
+              ) : (
+                <div className="text-[var(--text-secondary)]">
+                  {identityConflict
+                    ? 'No confirmed consensus source — conflicting product identities require front packaging verification.'
+                    : 'No external product database or web records matched yet.'}
+                </div>
+              )}
+            </div>
+
+            {conflictingSources.length > 0 && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
+                <div className="font-semibold text-amber-300">Conflicting Sources ({conflictingSources.length})</div>
+                {conflictingSources.map((cs: any, idx: number) => (
+                  <div key={idx} className="rounded bg-[var(--bg-secondary)]/80 p-2.5 text-[11px] space-y-0.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong className="text-[var(--text-primary)]">{cs.website_name || cs.provider}</strong>
+                      <Badge tone="warning">{cs.product_name || 'Conflicting Candidate'}</Badge>
+                    </div>
+                    {cs.url && (
+                      <a href={cs.url} target="_blank" rel="noreferrer" className="block break-all text-sky-400 hover:underline">
+                        {cs.url}
+                      </a>
+                    )}
+                    <div className="text-[var(--text-secondary)]">
+                      Brand: {cs.brand || 'N/A'} • Qty: {cs.net_quantity || 'N/A'} • GTIN: <span className="font-mono-tech">{cs.product_identifier}</span>
+                    </div>
+                  </div>
                 ))}
               </div>
-            ) : (
-              <div className="text-[var(--text-secondary)]">No external product database or web records matched yet.</div>
+            )}
+
+            {rejectedSources.length > 0 && (
+              <div className="rounded-lg border border-rose-500/30 bg-rose-500/5 p-3 space-y-2">
+                <div className="font-semibold text-rose-300">Rejected Records ({rejectedSources.length})</div>
+                {rejectedSources.map((rj: any, idx: number) => (
+                  <div key={idx} className="rounded bg-[var(--bg-secondary)]/70 p-2 text-[11px] text-[var(--text-secondary)] break-words space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <strong className="text-[var(--text-primary)]">{rj.domain || 'Web Candidate'}</strong>
+                      {rj.product_name && (
+                        <Badge tone="danger">{rj.product_name}</Badge>
+                      )}
+                      {rj.rejection_type && (
+                        <Badge tone="neutral">{String(rj.rejection_type).replace(/_/g, ' ')}</Badge>
+                      )}
+                    </div>
+                    <div>{rj.reason}</div>
+                    {rj.url && (
+                      <a href={rj.url} target="_blank" rel="noreferrer" className="block break-all text-sky-400 hover:underline">
+                        {rj.url}
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {unavailableSources.length > 0 && (
+              <div className="rounded-lg border border-slate-500/30 bg-slate-500/5 p-3 space-y-1.5">
+                <div className="font-semibold text-slate-300">Unavailable Sources ({unavailableSources.length})</div>
+                {unavailableSources.map((us: any, idx: number) => (
+                  <div key={idx} className="text-[11px] text-[var(--text-secondary)] break-words">
+                    • <strong className="text-[var(--text-primary)]">{us.domain || us.provider || 'External Site'}</strong>
+                    {us.fetch_status ? ` [${us.fetch_status}]` : ''} — {us.reason}
+                    {us.url && (
+                      <a href={us.url} target="_blank" rel="noreferrer" className="block break-all text-sky-400 hover:underline">
+                        {us.url}
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
             )}
 
             {conflicts.length > 0 && (

@@ -20,8 +20,13 @@ from app.models import (
 from app.schemas import QuantityVerifyRequest, ReportGenerateRequest, StressTestRunRequest
 from app.security import get_current_user, log_audit, require_roles
 from app.services.analytics_service import compute_dashboard_analytics, compute_predictive_intelligence
+from app.services.official_verification_service import inspect_official_licenses_for_investigation
 from app.services.quad_verifier import run_quad_layer_comparison
-from app.services.quantity_service import verify_physical_quantity
+from app.services.quantity_service import (
+    _serialize_measurement_row,
+    resolve_investigation_quantity_context,
+    verify_physical_quantity,
+)
 from app.services.report_service import generate_investigation_pdf
 from app.services.stress_test_service import run_stress_test_pipeline
 
@@ -82,6 +87,42 @@ def list_product_batches(current_user: User = Depends(get_current_user), db: Ses
     return out
 
 
+def _assert_investigation_access(inv: Investigation, current_user: User) -> None:
+    role_name = current_user.role.name if current_user.role else "consumer"
+    if current_user.is_demo and not inv.is_demo:
+        raise HTTPException(status_code=403, detail="Demo accounts cannot access live non-demo records.")
+    if role_name == "consumer" and inv.user_id != current_user.id and not inv.is_demo:
+        raise HTTPException(status_code=403, detail="Access denied to another user's private investigation.")
+
+
+@router.get("/api/quantity/investigation/{investigation_id}")
+def get_investigation_quantity_context(
+    investigation_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    inv = db.query(Investigation).filter(Investigation.id == investigation_id).first()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Investigation not found.")
+    _assert_investigation_access(inv, current_user)
+    return resolve_investigation_quantity_context(inv, db)
+
+
+@router.get("/api/quantity/standalone/history")
+def list_standalone_quantity_history(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(QuantityMeasurement)
+        .filter(QuantityMeasurement.investigation_id.is_(None))
+        .order_by(QuantityMeasurement.created_at.desc(), QuantityMeasurement.id.desc())
+        .limit(20)
+        .all()
+    )
+    return [_serialize_measurement_row(r) for r in rows]
+
+
 @router.post("/api/quantity/verify")
 def verify_quantity_endpoint(
     payload: QuantityVerifyRequest,
@@ -89,6 +130,21 @@ def verify_quantity_endpoint(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    inv: Optional[Investigation] = None
+    resolved_prod_id = payload.product_identifier
+    resolved_decl_source = payload.declaration_source or "Manual entry"
+
+    if payload.investigation_id is not None:
+        inv = db.query(Investigation).filter(Investigation.id == payload.investigation_id).first()
+        if not inv:
+            raise HTTPException(status_code=404, detail="Selected investigation not found.")
+        _assert_investigation_access(inv, current_user)
+        ctx = resolve_investigation_quantity_context(inv, db)
+        if not resolved_prod_id:
+            resolved_prod_id = ctx["product"].get("barcode") or inv.investigation_code
+        if not payload.declaration_source:
+            resolved_decl_source = ctx["product"].get("declaration_source") or "Manual entry"
+
     try:
         res = verify_physical_quantity(
             declared_net_quantity=payload.declared_net_quantity,
@@ -98,29 +154,70 @@ def verify_quantity_endpoint(
             measured_net_weight=payload.measured_net_weight,
             instrument_details=payload.instrument_details,
             measurement_uncertainty=payload.measurement_uncertainty,
+            measurement_basis=payload.measurement_basis,
+            volume_density_g_per_ml=payload.volume_density_g_per_ml,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
+    stored_net = res["measured_net_weight"] if res["measured_net_weight"] is not None else 0.0
     qm = QuantityMeasurement(
         investigation_id=payload.investigation_id,
-        declared_net_quantity=payload.declared_net_quantity,
-        measurement_unit=payload.measurement_unit,
+        product_identifier=resolved_prod_id,
+        declared_net_quantity=res["declared_net_quantity"],
+        declaration_source=resolved_decl_source,
+        measurement_unit=res["measurement_unit"],
         measured_gross_weight=payload.measured_gross_weight,
         packaging_tare_weight=payload.packaging_tare_weight,
-        measured_net_weight=res["measured_net_weight"],
+        measured_net_weight=stored_net,
+        volume_density_g_per_ml=payload.volume_density_g_per_ml,
         absolute_difference=res["absolute_difference"],
+        quantity_shortage=res["quantity_shortage"],
         percentage_difference=res["percentage_difference"],
         applicable_tolerance=res["applicable_tolerance"],
         is_within_tolerance=res["is_within_tolerance"],
+        evaluation_status=res["evaluation_status"],
+        applicable_rule=res["applicable_rule"],
+        measurement_evidence=res["measurement_evidence"],
+        evaluation_payload={
+            "base_unit": res["base_unit"],
+            "declared_base_value": res["declared_base_value"],
+            "measured_base_value": res["measured_base_value"],
+            "shortage_percentage": res["shortage_percentage"],
+            "measurement_evidence": res["measurement_evidence"],
+            "measurement_basis": res["measurement_basis"],
+            "density_conversion_applied": res["density_conversion_applied"],
+        },
         instrument_details=res["instrument_details"],
         measurement_uncertainty=res["measurement_uncertainty"],
         disclaimer=res["disclaimer"],
     )
     db.add(qm)
     db.commit()
-    log_audit(db, "quantity_verify", "quantity_measurement", qm.id, current_user.id, {"within_tolerance": res["is_within_tolerance"]}, request)
-    return res
+    db.refresh(qm)
+    log_audit(
+        db,
+        "quantity_verify",
+        "quantity_measurement",
+        qm.id,
+        current_user.id,
+        {
+            "investigation_id": payload.investigation_id,
+            "evaluation_status": res["evaluation_status"],
+            "within_tolerance": res["is_within_tolerance"],
+        },
+        request,
+    )
+    return {
+        **res,
+        "measurement_id": qm.id,
+        "investigation_id": qm.investigation_id,
+        "product_identifier": qm.product_identifier,
+        "declaration_source": qm.declaration_source,
+        "measured_gross_weight": qm.measured_gross_weight,
+        "packaging_tare_weight": qm.packaging_tare_weight,
+        "created_at": qm.created_at.isoformat() if qm.created_at else None,
+    }
 
 
 @router.get("/api/analytics/dashboard")
@@ -249,12 +346,23 @@ def generate_report_endpoint(
         {
             "rule_code": f.rule_code,
             "rule_version": f.rule_version,
+            "government_authority": getattr(f, "government_authority", None),
+            "regulation_name": getattr(f, "regulation_name", None),
+            "official_source_url": getattr(f, "official_source_url", None),
+            "official_document_ref": getattr(f, "official_document_ref", None),
+            "supporting_evidence": getattr(f, "supporting_evidence", None),
             "what_was_checked": f.what_was_checked,
+            "extracted_value": f.extracted_value,
+            "legal_reference": f.legal_reference,
             "status": f.status,
+            "status_display": f.status_display,
+            "compliance_status": f.compliance_status,
             "explanation": f.explanation,
         }
         for f in inv.findings
     ]
+    qty_list = [_serialize_measurement_row(qm) for qm in inv.quantity_measurements]
+    lic_checks = inspect_official_licenses_for_investigation(inv, db).get("checks", [])
     forensics_list = [
         {"indicator_type": fr.indicator_type, "confidence": fr.confidence, "description": fr.description}
         for fr in inv.forensics
@@ -289,6 +397,8 @@ def generate_report_endpoint(
         report_type=rtype,
         verification_token=verification_token,
         images=images_list,
+        quantity_measurements=qty_list,
+        official_licenses=lic_checks,
     )
 
     rep = GeneratedReport(

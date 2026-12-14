@@ -35,6 +35,7 @@ from app.services.classifier import classify_product
 from app.services.forensics_service import analyze_label_forensics
 from app.services.image_quality import compute_perceptual_hash
 from app.services.adaptive_ocr_service import run_adaptive_multipass_ocr
+from app.services.official_verification_service import inspect_official_licenses_for_investigation
 from app.services.quad_verifier import run_quad_layer_comparison
 from app.services.rule_engine import FIELD_LABELS, evaluate_compliance
 import cv2
@@ -85,11 +86,18 @@ def _serialize_investigation_detail(inv: Investigation, db: Session) -> Dict[str
             "id": f.id,
             "rule_code": f.rule_code,
             "rule_version": f.rule_version,
+            "government_authority": getattr(f, "government_authority", None),
+            "regulation_name": getattr(f, "regulation_name", None),
+            "official_source_url": getattr(f, "official_source_url", None),
+            "official_document_ref": getattr(f, "official_document_ref", None),
+            "supporting_evidence": getattr(f, "supporting_evidence", None),
             "what_was_checked": f.what_was_checked,
             "extracted_value": f.extracted_value,
             "expected_requirement": f.expected_requirement,
             "legal_reference": f.legal_reference,
             "status": f.status,
+            "compliance_status": f.compliance_status,
+            "status_display": f.status_display,
             "severity": f.severity,
             "ocr_confidence": f.ocr_confidence,
             "evidence_image_side": f.evidence_image_side,
@@ -243,20 +251,33 @@ def _serialize_investigation_detail(inv: Investigation, db: Session) -> Dict[str
         "receipt": rec_dict,
         "quad_comparison": quad,
         "findings": findings_list,
+        "official_licenses": inspect_official_licenses_for_investigation(inv, db),
         "forensics": forensics_list,
         "reviews": reviews_list,
         "agent": agent_state,
         "quantity_measurements": [
             {
                 "id": qm.id,
+                "product_identifier": qm.product_identifier,
                 "declared_net_quantity": qm.declared_net_quantity,
+                "declaration_source": qm.declaration_source,
                 "measurement_unit": qm.measurement_unit,
+                "measured_gross_weight": qm.measured_gross_weight,
+                "packaging_tare_weight": qm.packaging_tare_weight,
                 "measured_net_weight": qm.measured_net_weight,
+                "volume_density_g_per_ml": qm.volume_density_g_per_ml,
                 "absolute_difference": qm.absolute_difference,
+                "quantity_shortage": qm.quantity_shortage,
                 "percentage_difference": qm.percentage_difference,
                 "applicable_tolerance": qm.applicable_tolerance,
                 "is_within_tolerance": qm.is_within_tolerance,
+                "evaluation_status": qm.evaluation_status,
+                "applicable_rule": qm.applicable_rule,
+                "measurement_evidence": qm.measurement_evidence,
                 "instrument_details": qm.instrument_details,
+                "measurement_uncertainty": qm.measurement_uncertainty,
+                "disclaimer": qm.disclaimer,
+                "created_at": qm.created_at.isoformat() if qm.created_at else None,
             }
             for qm in inv.quantity_measurements
         ],
@@ -359,8 +380,8 @@ def list_investigations(
     role_name = current_user.role.name if current_user.role else "consumer"
     q = db.query(Investigation)
     if current_user.is_demo:
-        # Demo users see demo scenarios and their own demo creations
-        q = q.filter((Investigation.is_demo == True) | (Investigation.user_id == current_user.id))  # noqa: E712
+        # Demo users only see demo records (never live non-demo records)
+        q = q.filter(Investigation.is_demo == True)  # noqa: E712
     elif role_name == "consumer":
         if include_demo:
             q = q.filter((Investigation.user_id == current_user.id) | (Investigation.is_demo == True))  # noqa: E712
@@ -402,6 +423,8 @@ def get_investigation(
     if not inv:
         raise HTTPException(status_code=404, detail="Investigation not found.")
     role_name = current_user.role.name if current_user.role else "consumer"
+    if current_user.is_demo and not inv.is_demo:
+        raise HTTPException(status_code=403, detail="Demo accounts cannot access live non-demo records.")
     if role_name == "consumer" and inv.user_id != current_user.id and not inv.is_demo:
         raise HTTPException(status_code=403, detail="Access denied to another user's private investigation.")
     return _serialize_investigation_detail(inv, db)
@@ -433,29 +456,44 @@ async def upload_investigation_image(
     save_path = settings.upload_path / filename
     save_path.write_bytes(content)
 
-    # 1. Barcode recovery if investigation has no barcode yet
+    # 1. Barcode recovery + different-product guard for multi-image uploads
     orig_img = cv2.imread(str(save_path))
-    if not inv.barcode and orig_img is not None:
+    if orig_img is not None:
         bc_rec = recover_barcode_from_image(orig_img)
         if bc_rec.get("detected") and bc_rec.get("barcode"):
-            bc_res = await lookup_barcode(bc_rec["barcode"], bc_rec.get("barcode_format"), db=db)
-            inv.barcode = bc_res["barcode"]
-            db.add(BarcodeLookupResult(
-                investigation_id=inv.id,
-                barcode=bc_res["barcode"],
-                barcode_format=bc_res["barcode_format"],
-                source_name=bc_res["source_name"],
-                is_available=bc_res["is_available"],
-                is_simulated=bc_res["is_simulated"],
-                product_name=bc_res.get("product_name"),
-                brand=bc_res.get("brand"),
-                category=bc_res.get("category"),
-                quantity=bc_res.get("quantity"),
-                ingredients_text=bc_res.get("ingredients_text"),
-                country_of_origin=bc_res.get("country_of_origin"),
-                raw_payload=bc_res.get("raw_payload") or {},
-            ))
-            db.flush()
+            if inv.barcode:
+                from app.services.gtin_validation_service import are_gtins_equivalent
+                if not are_gtins_equivalent(inv.barcode, bc_rec["barcode"]):
+                    try:
+                        save_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            f"Uploaded image barcode ({bc_rec['barcode']}) does not match the product "
+                            f"already under investigation ({inv.barcode}). Please verify you are inspecting the same product."
+                        ),
+                    )
+            else:
+                bc_res = await lookup_barcode(bc_rec["barcode"], bc_rec.get("barcode_format"), db=db)
+                inv.barcode = bc_res["barcode"]
+                db.add(BarcodeLookupResult(
+                    investigation_id=inv.id,
+                    barcode=bc_res["barcode"],
+                    barcode_format=bc_res["barcode_format"],
+                    source_name=bc_res["source_name"],
+                    is_available=bc_res["is_available"],
+                    is_simulated=bc_res["is_simulated"],
+                    product_name=bc_res.get("product_name"),
+                    brand=bc_res.get("brand"),
+                    category=bc_res.get("category"),
+                    quantity=bc_res.get("quantity"),
+                    ingredients_text=bc_res.get("ingredients_text"),
+                    country_of_origin=bc_res.get("country_of_origin"),
+                    raw_payload=bc_res.get("raw_payload") or {},
+                ))
+                db.flush()
 
     bc_latest = inv.barcode_lookups[-1] if inv.barcode_lookups else None
     bc_dict = (
@@ -697,6 +735,12 @@ def evaluate_investigation(
     origin = (decls_flat.get("country_of_origin") or "").strip().lower()
     is_imported = bool(decls_flat.get("importer_details")) or (origin not in ("", "india")) or category == "Imported commodities"
 
+    forensic_list = [
+        {"indicator_type": fr.indicator_type, "description": fr.description, "confidence": fr.confidence}
+        for fr in inv.forensics
+    ]
+    cls_conf = (latest_cls.confidence if latest_cls and not latest_cls.manually_confirmed else 1.0)
+
     res = evaluate_compliance(
         db=db,
         category=category,
@@ -706,6 +750,8 @@ def evaluate_investigation(
         rule_version_date=rule_version_date,
         captured_sides=captured_sides,
         unreadable_fields=unreadable_fields,
+        forensic_indicators=forensic_list,
+        classification_confidence=cls_conf,
     )
 
     # Replace previous automated findings

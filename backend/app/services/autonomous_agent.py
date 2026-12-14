@@ -51,7 +51,8 @@ def determine_next_action(
             "message": f"{img.get('side', 'package').title()} image quality issue: {msg}",
         })
 
-    # Check missing sides & declarations
+    # Check missing sides & targeted packaging sections
+    cat = classification.get("predicted_category", "packaged commodity")
     missing_critical = []
     if not declarations.get("mrp"):
         missing_critical.append("MRP")
@@ -59,8 +60,37 @@ def determine_next_action(
         missing_critical.append("Net Quantity")
     if not declarations.get("manufacturer_name") and not declarations.get("importer_details"):
         missing_critical.append("Manufacturer / Importer Details")
+    if not declarations.get("manufacturer_address") and not declarations.get("packer_details") and not declarations.get("importer_details"):
+        missing_critical.append("Manufacturer Address")
     if not declarations.get("consumer_care_number") and not declarations.get("consumer_care_email"):
         missing_critical.append("Consumer Care Contact")
+    if not declarations.get("manufacturing_date") and not declarations.get("packing_date"):
+        missing_critical.append("Manufacturing / Packing Date")
+    if not declarations.get("expiry_date") and not declarations.get("best_before_date") and not declarations.get("use_by_date"):
+        missing_critical.append("Expiry / Best-Before Date")
+    if cat in ("Packaged foods", "Beverages"):
+        if not declarations.get("ingredients"):
+            missing_critical.append("Ingredients")
+        if not declarations.get("nutritional_info"):
+            missing_critical.append("Nutritional Information")
+
+    captured_sections = []
+    if declarations.get("mrp"):
+        captured_sections.append("mrp_section")
+    if declarations.get("net_quantity"):
+        captured_sections.append("net_quantity_section")
+    if declarations.get("ingredients"):
+        captured_sections.append("ingredients_section")
+    if declarations.get("nutritional_info"):
+        captured_sections.append("nutrition_table")
+    if declarations.get("manufacturing_date") or declarations.get("expiry_date") or declarations.get("best_before_date"):
+        captured_sections.append("date_batch_section")
+    if declarations.get("manufacturer_name") or declarations.get("manufacturer_address"):
+        captured_sections.append("manufacturer_section")
+    if barcode_lookups:
+        captured_sections.append("barcode_section")
+    if receipts:
+        captured_sections.append("purchase_receipt")
 
     if not has_images:
         stage = "OBSERVE"
@@ -72,13 +102,33 @@ def determine_next_action(
         })
     elif "back" not in captured_sides and missing_critical:
         stage = "REQUEST_EVIDENCE"
-        cat = classification.get("predicted_category", "packaged commodity")
         requests.append({
             "priority": "high",
             "action_type": "capture_side",
             "target_side": "back",
             "message": f"Product category identified as {cat}. {', '.join(missing_critical)} have not yet been verified. Please capture the rear label.",
         })
+        if "MRP" in missing_critical:
+            requests.append({
+                "priority": "medium",
+                "action_type": "capture_mrp",
+                "target_side": "mrp",
+                "message": "The MRP is not visible. Please upload the price declaration section.",
+            })
+        if "Nutritional Information" in missing_critical:
+            requests.append({
+                "priority": "medium",
+                "action_type": "capture_nutrition",
+                "target_side": "nutrition",
+                "message": "The product has been identified. Upload the nutritional information panel to verify the nutritional declarations.",
+            })
+        if "Manufacturer Address" in missing_critical:
+            requests.append({
+                "priority": "medium",
+                "action_type": "capture_manufacturer",
+                "target_side": "manufacturer",
+                "message": "The manufacturer address is unclear. Please upload a closer image.",
+            })
     elif missing_critical and len(set(captured_sides)) < 3:
         stage = "REQUEST_EVIDENCE"
         requests.append({
@@ -168,4 +218,5 @@ def determine_next_action(
         "next_actions": requests,
         "missing_fields": missing_critical,
         "captured_sides": list(dict.fromkeys(captured_sides)),
+        "captured_sections": captured_sections,
     }

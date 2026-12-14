@@ -1,10 +1,15 @@
 import asyncio
 from datetime import datetime, timezone
+import hashlib
+import logging
+from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional
 import uuid
 import cv2
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger("niyam360.pipeline")
 
 from app.config import get_settings
 from app.database import SessionLocal
@@ -25,6 +30,7 @@ from app.services.adaptive_ocr_service import run_adaptive_multipass_ocr
 from app.services.barcode_recovery_service import recover_barcode_from_image
 from app.services.barcode_service import search_products_by_name_brand
 from app.services.classifier import classify_product
+from app.services.gtin_validation_service import are_gtins_equivalent, validate_and_normalize_gtin
 from app.services.image_enhancement_service import enhance_image_adaptive
 from app.services.image_quality_service import evaluate_image_quality
 from app.services.product_aggregation_service import aggregate_product_sources
@@ -176,11 +182,43 @@ async def execute_scan_job_background(scan_id: str) -> None:
             _finalize_cancelled(db, job)
             return
 
-        # Stage 3: Barcode detection
+        # Stage 3: Barcode detection (uploaded image ALWAYS takes strict priority over client hint)
         _append_stage(db, job, "barcode_detection", "Barcode detection", 40, status="processing")
+        img_sha256_prefix = await asyncio.to_thread(
+            lambda: hashlib.sha256(Path(job.original_image_path).read_bytes()).hexdigest()[:16]
+        )
         bc_recovery = await asyncio.to_thread(recover_barcode_from_image, orig_img)
-        effective_barcode = (job.barcode_hint or "").strip() or (
-            bc_recovery.get("barcode") if bc_recovery.get("detected") else ""
+        decoded_bc = (bc_recovery.get("barcode") or "").strip() if bc_recovery.get("detected") else ""
+        raw_decoded_bc = (bc_recovery.get("original_decoded") or decoded_bc or "").strip()
+        hint_bc = (job.barcode_hint or "").strip()
+        hint_ignored = False
+
+        if decoded_bc:
+            effective_barcode = decoded_bc
+            if hint_bc and not are_gtins_equivalent(decoded_bc, hint_bc):
+                hint_ignored = True
+                logger.warning(
+                    "[%s] Ignoring stale client barcode_hint=%s in favor of image-decoded GTIN=%s (file=%s sha=%s)",
+                    scan_id,
+                    hint_bc,
+                    decoded_bc,
+                    job.original_filename,
+                    img_sha256_prefix,
+                )
+        elif hint_bc:
+            chk_hint = validate_and_normalize_gtin(hint_bc)
+            effective_barcode = chk_hint["barcode"] if chk_hint["valid"] else ""
+        else:
+            effective_barcode = ""
+
+        logger.info(
+            "[%s] Scan upload file=%r sha=%s raw_decoded=%r normalized_gtin=%r effective_barcode=%r",
+            scan_id,
+            job.original_filename,
+            img_sha256_prefix,
+            raw_decoded_bc,
+            bc_recovery.get("gtin_14"),
+            effective_barcode,
         )
         if effective_barcode:
             job.detected_barcode = effective_barcode
@@ -227,13 +265,25 @@ async def execute_scan_job_background(scan_id: str) -> None:
                 db=db,
                 ocr_declarations=flat_decls,
             )
-            if not bc_lookup.get("is_available"):
+            # Enforce backend identity validation: returned GTIN MUST match scanned barcode
+            returned_bc = bc_lookup.get("barcode") or (bc_lookup.get("profile") or {}).get("basic", {}).get("barcode")
+            if returned_bc and not are_gtins_equivalent(effective_barcode, returned_bc):
+                logger.error(
+                    "[%s] Rejecting mismatched lookup GTIN=%s for scanned barcode=%s",
+                    scan_id,
+                    returned_bc,
+                    effective_barcode,
+                )
+                bc_lookup = None
+                status_messages.append("Product not found — additional evidence required.")
+            elif not bc_lookup.get("is_available"):
                 status_messages.append(
                     bc_lookup.get("status_message")
-                    or "Product unavailable in external sources. Using OCR identification."
+                    or "Product not found — additional evidence required."
                 )
         else:
-            status_messages.append("Barcode not detected or unreadable. Activating OCR-based product identification.")
+            bc_msg = bc_recovery.get("status_message") or "Unable to read the barcode accurately. Please upload a clearer image or enter the barcode manually."
+            status_messages.append(f"{bc_msg} Activating OCR-based product identification.")
 
         if enh_meta["orig_qual"].get("width", 0) < 640:
             status_messages.append("Low-resolution image detected. Enhancing image automatically.")
@@ -277,11 +327,18 @@ async def execute_scan_job_background(scan_id: str) -> None:
                 ocr_declarations=flat_decls,
             )
 
-        resolved_prod_name = (
-            (product_profile.get("basic") or {}).get("product_name")
-            if (product_profile.get("basic") or {}).get("product_name") not in (None, "Product not yet identified")
-            else (flat_decls.get("product_name") or job.original_filename or f"Scan {scan_id}")
-        )
+        if product_profile.get("identity_conflict") and not flat_decls.get("product_name"):
+            status_messages.append(
+                "Conflicting product identities detected across sources. Upload the front packaging image to resolve before definitive compliance checks."
+            )
+            resolved_prod_name = f"Identity Verification Required ({effective_barcode or scan_id})"
+            resolved_category = "Other packaged goods"
+        else:
+            resolved_prod_name = (
+                (product_profile.get("basic") or {}).get("product_name")
+                if (product_profile.get("basic") or {}).get("product_name") not in (None, "Product not yet identified", "Product identity requires verification")
+                else (flat_decls.get("product_name") or job.original_filename or f"Scan {scan_id}")
+            )
         job.product_name = str(resolved_prod_name)[:280]
         db.commit()
 
@@ -434,8 +491,20 @@ async def execute_scan_job_background(scan_id: str) -> None:
         warnings = list(ocr_res["original_quality"].get("warnings", []))
         result_payload = {
             "scan_id": scan_id,
+            "side": job.side or "front",
             "investigation_id": inv.id,
             "investigation_code": inv.investigation_code,
+            "pipeline_trace": {
+                "scan_id": scan_id,
+                "investigation_id": inv.id,
+                "image_filename": job.original_filename,
+                "image_sha256_prefix": img_sha256_prefix,
+                "raw_decoded_barcode": raw_decoded_bc or None,
+                "validated_barcode": effective_barcode or None,
+                "gtin_14": (bc_lookup or {}).get("gtin_14") or bc_recovery.get("gtin_14"),
+                "hint_ignored": hint_ignored,
+                "selected_product": resolved_prod_name,
+            },
             "mode": norm_mode,
             "original_image_url": job.original_image_url,
             "enhanced_image_url": job.enhanced_image_url,

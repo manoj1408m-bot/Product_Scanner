@@ -84,7 +84,7 @@ export const LabelForensicsPage: React.FC = () => {
                       }}
                       className="absolute border-2 border-rose-500 bg-rose-500/10 pointer-events-none"
                     >
-                      <span className="absolute -top-5 left-0 rounded bg-rose-600 px-1.5 py-0.5 font-mono-tech text-[10px] text-white whitespace-nowrap">
+                      <span className="inline-block max-w-full rounded-br bg-rose-600/95 px-1.5 py-0.5 font-mono-tech text-[10px] leading-tight text-white break-words">
                         {fr.indicator_type} ({Math.round((fr.confidence || 0) * 100)}%)
                       </span>
                     </div>

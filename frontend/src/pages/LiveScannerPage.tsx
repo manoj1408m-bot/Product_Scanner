@@ -180,6 +180,23 @@ export const LiveScannerPage: React.FC = () => {
     }
   }, [selectScan, selectedScanId, urlScanId])
 
+  const resetActiveScanState = () => {
+    lookupAbortRef.current?.abort()
+    lookupSeqRef.current += 1
+    lastAutoBarcodeRef.current = ''
+    hydratedScanIdRef.current = null
+    setBarcode('')
+    setBarcodeResult(null)
+    setBarcodeStages([])
+    setScanResult(null)
+    setAlternativeMatches([])
+    setSelectedMatch(null)
+    setSearchStatusMsg('')
+    setNameSearchQuery('')
+    setCameraError('')
+    setOfflineSaved(false)
+  }
+
   // Restore scan results / barcode / matches automatically whenever selectedJob finishes or loads from backend
   useEffect(() => {
     if (!selectedJob) return
@@ -194,29 +211,40 @@ export const LiveScannerPage: React.FC = () => {
         setSelectedMatch(null)
 
         const ocrName = res.structured_fields?.product_name?.value || ''
-        if (ocrName) setNameSearchQuery(ocrName)
+        setNameSearchQuery(ocrName)
 
-        if (res.barcode_recovery?.detected && res.barcode_recovery?.barcode) {
-          setBarcode(res.barcode_recovery.barcode)
-        } else if (selectedJob.detected_barcode) {
-          setBarcode(selectedJob.detected_barcode)
-        }
-        if (res.barcode_lookup) {
-          setBarcodeResult(res.barcode_lookup)
-          if (Array.isArray(res.barcode_lookup.processing_stages)) {
-            setBarcodeStages(res.barcode_lookup.processing_stages)
-          }
-        }
+        const resolvedBc =
+          res.barcode_recovery?.detected && res.barcode_recovery?.barcode
+            ? res.barcode_recovery.barcode
+            : selectedJob.detected_barcode || ''
+        setBarcode(resolvedBc)
+        setBarcodeResult(res.barcode_lookup || null)
+        setBarcodeStages(
+          Array.isArray(res.barcode_lookup?.processing_stages) ? res.barcode_lookup.processing_stages : [],
+        )
       }
     } else if (selectedJob.status === 'queued' || selectedJob.status === 'processing') {
-      // Clear stale previous scan output while viewing an active in-progress job
+      // Clear stale previous scan & barcode output while viewing an active in-progress job
       if (hydratedScanIdRef.current !== selectedJob.scan_id) {
-        hydratedScanIdRef.current = null
+        hydratedScanIdRef.current = selectedJob.scan_id
         setScanResult(null)
+        setBarcodeResult(null)
+        setBarcodeStages([])
+        setAlternativeMatches([])
+        setSelectedMatch(null)
+        setSearchStatusMsg('')
+        setNameSearchQuery('')
+        setBarcode(selectedJob.detected_barcode || '')
       }
     } else if (selectedJob.status === 'failed' || selectedJob.status === 'cancelled') {
       if (hydratedScanIdRef.current !== selectedJob.scan_id) {
+        hydratedScanIdRef.current = selectedJob.scan_id
         setScanResult(null)
+        setBarcodeResult(null)
+        setBarcodeStages([])
+        setAlternativeMatches([])
+        setSelectedMatch(null)
+        setBarcode(selectedJob.detected_barcode || '')
       }
     }
   }, [selectedJob])
@@ -303,7 +331,11 @@ export const LiveScannerPage: React.FC = () => {
 
     setBarcodeBusy(true)
     setBusy(true)
+    setScanResult(null)
+    setBarcodeResult(null)
     setSelectedMatch(null)
+    setAlternativeMatches([])
+    setSearchStatusMsg('')
     setProfileOrigin('barcode')
     setBarcodeStages([{ step: 'detected', message: 'Barcode detected.', status: 'completed' }])
     try {
@@ -443,10 +475,8 @@ export const LiveScannerPage: React.FC = () => {
   const runRecoveryPipeline = async (file: File, modeOverride?: ScanMode) => {
     lastFileRef.current = file
     const effectiveMode = modeOverride || (autoEnhance ? scanMode : 'quick')
-    setOfflineSaved(false)
-    setCameraError('')
-    setScanResult(null)
-    hydratedScanIdRef.current = null
+    // Clear ALL prior product/barcode/pricing/nutrition/compliance state before starting new scan
+    resetActiveScanState()
 
     try {
       if (!navigator.onLine) {
@@ -455,8 +485,8 @@ export const LiveScannerPage: React.FC = () => {
         reader.onload = async () => {
           await saveOfflineDraft({
             id: `draft-${Date.now()}`,
-            title: barcodeResult?.product_name || `Offline Scan (${barcode || 'No Barcode'})`,
-            barcode,
+            title: 'Offline Scan (Pending Barcode Decode)',
+            barcode: '',
             packageShape: 'box',
             notes: 'Captured offline in AI Image Recovery Studio',
             images: [{ side: capturedSide, filename: prepared.name, dataUrl: String(reader.result), capturedAt: new Date().toISOString() }],
@@ -470,11 +500,11 @@ export const LiveScannerPage: React.FC = () => {
         return
       }
 
+      // Never pass prior scan barcodeHint into a fresh image upload; backend decodes directly from image
       const job = await startScanJob(file, {
         mode: effectiveMode,
         side: capturedSide,
         language: 'en',
-        barcodeHint: barcode.trim(),
       })
       setSearchParams({ scanId: job.scan_id }, { replace: true })
     } catch (err: any) {
@@ -636,8 +666,14 @@ export const LiveScannerPage: React.FC = () => {
       const res = await api.post<any>('/api/barcode/recover', fd)
       if (res.recovery?.detected && res.recovery?.barcode) {
         setBarcode(res.recovery.barcode)
-        if (res.lookup) setBarcodeResult(res.lookup)
+        setBarcodeResult(res.lookup || null)
+        if (Array.isArray(res.lookup?.processing_stages)) {
+          setBarcodeStages(res.lookup.processing_stages)
+        }
       } else {
+        setBarcode('')
+        setBarcodeResult(null)
+        setBarcodeStages([])
         setCameraError('Barcode could not be decoded from the current image. Try Deep Scan or manual GTIN entry.')
       }
     } catch (e: any) {
@@ -902,6 +938,7 @@ export const LiveScannerPage: React.FC = () => {
                       key={j.scan_id}
                       type="button"
                       onClick={() => {
+                        hydratedScanIdRef.current = null
                         setSearchParams({ scanId: j.scan_id }, { replace: true })
                         selectScan(j.scan_id)
                       }}
@@ -1158,6 +1195,7 @@ export const LiveScannerPage: React.FC = () => {
       {/* Standalone Barcode-First Product Profile when scanned without image */}
       {!scanResult && barcodeResult?.profile && (
         <ProductProfilePanel
+          key={`bc-${barcodeResult.barcode || 'none'}`}
           profile={barcodeResult.profile}
           searchTelemetry={barcodeResult.search_telemetry}
           processingTimeMs={barcodeResult.processing_time_ms}
@@ -1170,6 +1208,7 @@ export const LiveScannerPage: React.FC = () => {
         <div className="space-y-6">
           {(barcodeResult?.profile || scanResult.product_profile) && (
             <ProductProfilePanel
+              key={`scan-${scanResult.scan_id || selectedJob?.scan_id || 'cur'}`}
               profile={
                 selectedMatch && barcodeResult?.profile
                   ? barcodeResult.profile
@@ -1181,6 +1220,7 @@ export const LiveScannerPage: React.FC = () => {
               searchTelemetry={barcodeResult?.search_telemetry}
               processingTimeMs={barcodeResult?.processing_time_ms}
               capturedImageUrl={scanResult.enhanced_image_url || scanResult.original_image_url}
+              capturedSide={scanResult.side || capturedSide}
               onCaptureLabel={() => {
                 setCapturedSide('back')
                 extraUploadRef.current?.click()

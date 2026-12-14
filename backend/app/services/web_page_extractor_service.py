@@ -9,6 +9,13 @@ import httpx
 
 from app.config import get_settings
 from app.security import validate_safe_external_url
+from app.services.extraction_quality_service import (
+    clean_extracted_brand,
+    detect_invalid_html_shell,
+    format_canonical_quantity,
+    is_valid_extracted_product_name,
+    validate_extracted_product_name,
+)
 from app.services.open_food_facts_service import normalize_indian_category
 
 SKIP_DOMAINS = (
@@ -101,8 +108,12 @@ class _ProductPageParser(HTMLParser):
 
         iprop = (attr_map.get("itemprop") or "").strip()
         if iprop:
-            val = (attr_map.get("content") or attr_map.get("src") or attr_map.get("href") or "").strip()
-            if val:
+            # Never treat facet/anchor href paths (e.g. '/facets/brands/Woolworths') as text properties like brand/name
+            if iprop in ("image", "url"):
+                val = (attr_map.get("content") or attr_map.get("src") or attr_map.get("href") or "").strip()
+            else:
+                val = (attr_map.get("content") or "").strip()
+            if val and not val.startswith("/facets/"):
                 self.microdata.setdefault(iprop, []).append(val)
             else:
                 self._current_itemprop = iprop
@@ -212,8 +223,9 @@ def _extract_qty(text: str) -> Optional[str]:
 def _extract_prices_from_text(text: str) -> Dict[str, Optional[float]]:
     ref_mrp: Optional[float] = None
     selling_price: Optional[float] = None
+    # Use strict currency token boundaries so words like 'Sugars 2.28' never match 'Rs 2.28'
     mrp_match = re.search(
-        r"(?:M\.?R\.?P\.?|Maximum Retail Price)\s*[:\-]?\s*(?:Rs\.?|INR|₹)\s*(\d+(?:\.\d{1,2})?)",
+        r"(?:M\.?R\.?P\.?|Maximum Retail Price)\s*[:\-]?\s*(?:₹|\bRs\.?(?!\w)|\bINR\b)\s*(\d+(?:\.\d{1,2})?)",
         text,
         flags=re.IGNORECASE,
     )
@@ -221,7 +233,7 @@ def _extract_prices_from_text(text: str) -> Dict[str, Optional[float]]:
         ref_mrp = float(mrp_match.group(1))
 
     sell_match = re.search(
-        r"(?:Selling Price|Offer Price|Our Price|Special Price|Price|Rate)\s*[:\-]?\s*(?:Rs\.?|INR|₹)\s*(\d+(?:\.\d{1,2})?)",
+        r"(?:Selling Price|Offer Price|Our Price|Special Price|\bPrice|\bRate)\s*[:\-]?\s*(?:₹|\bRs\.?(?!\w)|\bINR\b)\s*(\d+(?:\.\d{1,2})?)",
         text,
         flags=re.IGNORECASE,
     )
@@ -229,7 +241,7 @@ def _extract_prices_from_text(text: str) -> Dict[str, Optional[float]]:
         selling_price = float(sell_match.group(1))
 
     if ref_mrp is None and selling_price is None:
-        generic = re.search(r"(?:₹|Rs\.?|INR)\s*(\d+(?:\.\d{1,2})?)", text, flags=re.IGNORECASE)
+        generic = re.search(r"(?:₹|\bRs\.?(?!\w)|\bINR\b)\s*(\d+(?:\.\d{1,2})?)", text, flags=re.IGNORECASE)
         if generic:
             selling_price = float(generic.group(1))
 
@@ -275,18 +287,21 @@ def parse_product_from_html_or_snippet(
         except Exception:
             pass
 
-    page_title = " ".join(parser.title_parts).strip() or title_hint
+    raw_html_title = " ".join(parser.title_parts).strip()
+    page_title = raw_html_title or title_hint
     body_text = " ".join(parser.text_parts)
     parsed_url = urlparse(url)
     qs = parse_qs(parsed_url.query)
+    host_only = domain or parsed_url.hostname or ""
 
     if _url_conflicts_with_barcode(url, variants):
         return {
             "accepted": False,
             "exact_barcode_match": False,
+            "rejection_type": "mismatched_barcode",
             "match_reason": "URL barcode/product parameter points to a different GTIN.",
             "url": url,
-            "domain": domain or parsed_url.hostname or "",
+            "domain": host_only,
         }
 
     # Check exact barcode presence across structured JSON-LD, URL, snippet, microdata, body text
@@ -300,6 +315,7 @@ def parse_product_from_html_or_snippet(
             exact_match_reasons.append("exact_page_text_match")
 
     ld_product: Optional[Dict[str, Any]] = None
+    ld_had_conflicting_gtin = False
     for blk in parser.ld_json_blocks:
         try:
             parsed = json.loads(blk)
@@ -313,10 +329,27 @@ def parse_product_from_html_or_snippet(
                     ld_product = p
                     exact_match_reasons.append("exact_gtin_structured")
                     break
-            if ld_product is None and prods:
+                # Detect explicit conflicting 8-14 digit GTIN in Schema.org Product
+                explicit_gtins = [
+                    re.sub(r"\D", "", str(p.get(k) or ""))
+                    for k in ("gtin", "gtin13", "gtin12", "gtin8", "gtin14")
+                    if p.get(k)
+                ]
+                if any(8 <= len(g) <= 14 and g not in variants for g in explicit_gtins):
+                    ld_had_conflicting_gtin = True
+            if ld_product is None and prods and not ld_had_conflicting_gtin:
                 ld_product = prods[0]
         except Exception:
             continue
+
+    if ld_had_conflicting_gtin and "exact_gtin_structured" not in exact_match_reasons:
+        return {
+            "accepted": False,
+            "exact_barcode_match": False,
+            "match_reason": "Schema.org JSON-LD product GTIN belongs to a different product/variant.",
+            "url": url,
+            "domain": domain or parsed_url.hostname or "",
+        }
 
     for k in ("gtin", "gtin13", "gtin12", "gtin8", "gtin14", "sku"):
         for mv in parser.microdata.get(k, []):
@@ -330,10 +363,35 @@ def parse_product_from_html_or_snippet(
         return {
             "accepted": False,
             "exact_barcode_match": False,
+            "rejection_type": "unverified_gtin",
             "match_reason": "Barcode not verified in URL, structured GTIN, snippet, or page text.",
             "url": url,
-            "domain": domain or parsed_url.hostname or "",
+            "domain": host_only,
         }
+
+    # Check if fetched HTML returned a loading shell, bot gate, cookie wall, or error placeholder
+    has_valid_ld_name = bool(ld_product and is_valid_extracted_product_name(ld_product.get("name")))
+    if html:
+        shell_reason = detect_invalid_html_shell(
+            html=html,
+            page_title=raw_html_title or parser.meta_tags.get("og:title"),
+            body_text=body_text,
+            has_structured_product=has_valid_ld_name,
+        )
+        if shell_reason:
+            rejected_preview = raw_html_title or parser.meta_tags.get("og:title") or page_title
+            return {
+                "accepted": False,
+                "exact_barcode_match": False,
+                "rejection_type": "invalid_extraction",
+                "product_name": rejected_preview,
+                "match_reason": (
+                    f"Invalid extraction — webpage returned a loading screen, challenge, or placeholder "
+                    f"({rejected_preview or shell_reason})."
+                ),
+                "url": url,
+                "domain": host_only,
+            }
 
     combined_text = " | ".join(filter(None, [title_hint, snippet_hint, page_title, body_text[:12000]]))
 
@@ -350,12 +408,14 @@ def parse_product_from_html_or_snippet(
     nutriments: Dict[str, str] = {}
 
     if ld_product:
-        prod_name = str(ld_product.get("name") or "").strip() or None
+        cand_ld_name = str(ld_product.get("name") or "").strip() or None
+        if cand_ld_name and is_valid_extracted_product_name(cand_ld_name):
+            prod_name = cand_ld_name
         b_obj = ld_product.get("brand")
         if isinstance(b_obj, dict):
-            brand = str(b_obj.get("name") or "").strip() or None
+            brand = clean_extracted_brand(str(b_obj.get("name") or "").strip() or None)
         elif isinstance(b_obj, str):
-            brand = b_obj.strip() or None
+            brand = clean_extracted_brand(b_obj)
         raw_cat = str(ld_product.get("category") or "")
         im = ld_product.get("image")
         if isinstance(im, list) and im:
@@ -409,40 +469,61 @@ def parse_product_from_html_or_snippet(
         elif isinstance(mfg_obj, str):
             mfg_name = mfg_obj.strip() or None
 
-    # OpenGraph / Meta / Query Params fallbacks
+    # OpenGraph / Meta / Query Params fallbacks (URL/title hints treated as lower priority; all must pass placeholder check)
     if not prod_name:
         iname_qs = qs.get("iname", [None])[0]
         if iname_qs:
-            prod_name = _clean_title_to_name(unquote_plus(iname_qs))
+            cand_qs = _clean_title_to_name(unquote_plus(iname_qs))
+            if is_valid_extracted_product_name(cand_qs):
+                prod_name = cand_qs
     if not prod_name:
         candidates_t = [
             parser.meta_tags.get("og:title"),
-            page_title,
-            title_hint,
+            raw_html_title if html else None,
+            parser.microdata.get("name", [None])[0],
+            title_hint if not html else None,
         ]
-        # Filter out generic store/site-name headers like "SAI SUPER MARKET - www..."
+        # Filter out generic store/site-name headers and multilingual loading/challenge placeholders
         good_titles = [
             _clean_title_to_name(re.sub(re.escape(barcode), "", t or ""))
             for t in candidates_t
             if t and not re.search(r"www\.[a-z0-9\-]+\.[a-z]{2,}", t, re.IGNORECASE)
         ]
         for gt in good_titles:
-            if gt and not gt.isdigit():
+            if gt and is_valid_extracted_product_name(gt):
                 prod_name = gt
                 break
-        if not prod_name:
+        if not prod_name and not html:
             og_t = parser.meta_tags.get("og:title") or page_title or title_hint
             cleaned = _clean_title_to_name(og_t)
-            if cleaned and barcode not in cleaned:
+            if cleaned and barcode in cleaned:
+                cleaned = _clean_title_to_name(re.sub(re.escape(barcode), "", cleaned))
+            if cleaned and is_valid_extracted_product_name(cleaned):
                 prod_name = cleaned
-            elif cleaned:
-                prod_name = _clean_title_to_name(re.sub(re.escape(barcode), "", cleaned))
+
+    name_valid, name_err = validate_extracted_product_name(prod_name)
+    if not name_valid:
+        rejected_preview = prod_name or raw_html_title or parser.meta_tags.get("og:title") or title_hint
+        return {
+            "accepted": False,
+            "exact_barcode_match": False,
+            "rejection_type": "invalid_extraction",
+            "product_name": rejected_preview,
+            "match_reason": f"Invalid extraction — rejected non-product title/placeholder ({name_err}).",
+            "url": url,
+            "domain": host_only,
+        }
 
     if not brand:
-        brand = parser.meta_tags.get("product:brand") or (parser.microdata.get("brand", [None])[0])
-        if not brand and prod_name:
-            for known in ("Cadbury", "Oreo", "Britannia", "Parle", "Amul", "Nestle", "Maggi", "Haldiram", "Dabur", "Colgate", "ITC", "Sunfeast"):
-                if re.search(rf"\b{known}\b", combined_text, re.IGNORECASE):
+        raw_brand = parser.meta_tags.get("product:brand") or (parser.microdata.get("brand", [None])[0])
+        brand = clean_extracted_brand(raw_brand)
+        if not brand and (prod_name or title_hint or page_title):
+            title_scope = " ".join(filter(None, [prod_name, title_hint, page_title]))
+            for known in (
+                "Cadbury", "Oreo", "Ferrero", "Britannia", "Parle", "Amul", "Nestle", "Maggi",
+                "Haldiram", "Dabur", "Colgate", "ITC", "Sunfeast", "Woolworths", "Unilever", "PepsiCo",
+            ):
+                if re.search(rf"\b{known}\b", title_scope, re.IGNORECASE):
                     brand = known
                     break
 
@@ -472,15 +553,30 @@ def parse_product_from_html_or_snippet(
     if ref_mrp is not None and online_price == ref_mrp and txt_prices["online_selling_price"] is None:
         online_price = None
 
-    qty = _extract_qty(prod_name or "") or _extract_qty(combined_text)
+    # Extract Net Quantity strictly from product title / explicitly labeled quantity blocks (never random nutrition values like 'Sugars 2.29 g')
+    labeled_qty_m = re.search(
+        r"(?:Net\s*(?:Weight|Wt\.?|Quantity|Qty\.?|Content)|Quantity|Pack\s*Size|Weight/Size)\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*(?:grams?|gms?|gm|g|kilograms?|kgs?|kg|millilitres?|milliliters?|ml|litres?|liters?|l|pcs|pieces|units|pack)\b)",
+        " | ".join(filter(None, [title_hint, snippet_hint, body_text[:6000]])),
+        flags=re.IGNORECASE,
+    )
+    qty = format_canonical_quantity(
+        _extract_qty(prod_name or "")
+        or _extract_qty(title_hint or "")
+        or (_extract_qty(labeled_qty_m.group(1)) if labeled_qty_m else None)
+    )
 
     ing_m = re.search(
-        r"Ingredients\s*[:\-]\s*([^\n\|]{12,700})",
+        r"Ingredients\s*[:\-]\s*([^\n\|]{12,500})",
         body_text or snippet_hint or "",
         flags=re.IGNORECASE,
     )
     if ing_m:
-        ingredients_text = re.split(r"(?:Nutritional|Allergen|Storage|Manufacturer|Disclaimer)", ing_m.group(1), maxsplit=1, flags=re.IGNORECASE)[0].strip(" .;,")
+        ingredients_text = re.split(
+            r"(?:Nutritional|Allergen|Storage|Manufacturer|Disclaimer|Country string|Search Popular|Wishlist|Add to Cart|Related Products|\d+\s+in\s+stock)",
+            ing_m.group(1),
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )[0].strip(" .;,")
 
     if not nutriments:
         nutriments = _extract_nutrition_from_text(body_text or snippet_hint or "")
@@ -513,13 +609,17 @@ def parse_product_from_html_or_snippet(
     host_clean = domain or (parsed_url.hostname or "Web Source")
     website_label = f"{host_clean} ({search_provider})"
 
+    has_strong_id = any(r in exact_match_reasons for r in ("exact_gtin_structured", "exact_microdata_gtin", "exact_url_match"))
+    verification_status = "external_web_verified" if has_strong_id else "unverified_candidate"
+
     return {
         "accepted": True,
         "provider": website_label,
         "website_name": host_clean,
         "url": url,
-        "verification_status": "external_web_verified",
-        "is_available": True,
+        "verification_status": verification_status,
+        "is_available": has_strong_id,
+        "is_unverified_candidate": not has_strong_id,
         "is_simulated": False,
         "barcode": barcode,
         "product_name": prod_name,
@@ -539,7 +639,8 @@ def parse_product_from_html_or_snippet(
         "consumer_care_number": phone_m.group(0) if phone_m else None,
         "consumer_care_email": email_m.group(0) if email_m else None,
         "image_front_url": img_url,
-        "exact_barcode_match": True,
+        "exact_barcode_match": has_strong_id,
+        "match_tier": "exact_identifier_match" if has_strong_id else "unverified_candidate",
         "match_reason": ", ".join(exact_match_reasons),
         "retrieved_fields": retrieved_fields,
         "retrieved_at": datetime.now(timezone.utc).isoformat(),
@@ -637,9 +738,24 @@ async def extract_verified_records_from_search_results(
 
     accepted_records: List[Dict[str, Any]] = []
     rejected_candidates: List[Dict[str, Any]] = []
+    unavailable_sources: List[Dict[str, Any]] = []
 
     for cand, fetched in zip(top_candidates, fetched_list):
+        fetch_status = fetched.get("status") or "unknown"
         html_src = fetched.get("html") or cand.get("raw_content")
+
+        # Mark unreachable / HTTP-blocked / timed-out websites with no fetched HTML as unavailable
+        if html_src is None and fetch_status != "ok":
+            unavailable_sources.append({
+                "url": cand["url"],
+                "domain": cand.get("domain"),
+                "provider": cand.get("provider", "Web Search"),
+                "fetch_status": fetch_status,
+                "candidate_title": cand.get("title"),
+                "reason": f"Source unavailable ({fetch_status}) — live webpage content could not be retrieved.",
+            })
+            continue
+
         rec = parse_product_from_html_or_snippet(
             url=cand["url"],
             barcode=barcode,
@@ -650,14 +766,16 @@ async def extract_verified_records_from_search_results(
             search_provider=cand.get("provider", "Web Search"),
         )
         if rec.get("accepted"):
-            rec["fetch_status"] = fetched.get("status")
+            rec["fetch_status"] = fetch_status
             accepted_records.append(rec)
         else:
             rejected_candidates.append({
                 "url": cand["url"],
                 "domain": cand.get("domain"),
+                "product_name": rec.get("product_name"),
+                "rejection_type": rec.get("rejection_type") or "rejected",
                 "reason": rec.get("match_reason"),
-                "fetch_status": fetched.get("status"),
+                "fetch_status": fetch_status,
             })
 
     # Rank exact GTIN/URL matches ahead of body-text-only matches
@@ -672,5 +790,6 @@ async def extract_verified_records_from_search_results(
     return {
         "accepted_records": accepted_records,
         "rejected_candidates": rejected_candidates,
+        "unavailable_sources": unavailable_sources,
         "fetched_count": len(top_candidates),
     }

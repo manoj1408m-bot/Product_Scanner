@@ -1,11 +1,30 @@
 import React, { useEffect, useState } from 'react'
-import { Calendar, History } from 'lucide-react'
+import { Calendar, ExternalLink, History } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Badge, Button, Card, Input, Select, StatusBadge } from '@/components/ui/primitives'
 
+function versionBadgeInfo(statusLabel: string): { text: string; tone: 'success' | 'neutral' | 'warning' | 'danger' | 'info' } {
+  switch (statusLabel) {
+    case 'effective':
+      return { text: 'Currently Effective', tone: 'success' }
+    case 'historical':
+      return { text: 'Historical', tone: 'neutral' }
+    case 'superseded':
+      return { text: 'Superseded', tone: 'neutral' }
+    case 'published_not_yet_effective':
+    case 'future':
+      return { text: 'Published (Not Yet Effective)', tone: 'warning' }
+    case 'draft':
+    case 'unverified_draft':
+      return { text: 'Draft / Quarantined', tone: 'danger' }
+    default:
+      return { text: statusLabel, tone: 'info' }
+  }
+}
+
 export const RegulatoryTimeMachinePage: React.FC = () => {
   const [rules, setRules] = useState<any[]>([])
-  const [targetDate, setTargetDate] = useState('2026-12-07')
+  const [targetDate, setTargetDate] = useState('2026-12-14')
   const [category, setCategory] = useState('Packaged foods')
   const [simResult, setSimResult] = useState<any>(null)
 
@@ -17,19 +36,22 @@ export const RegulatoryTimeMachinePage: React.FC = () => {
     const res = await api.post<any>('/api/compliance/evaluate', {
       category,
       declarations: {
-        product_name: 'Digestive Biscuits',
-        net_quantity: '200 g',
-        unit_of_measurement: 'g',
+        product_name: category === 'Cosmetics' ? 'Botanical Skin Serum' : category === 'Electronic accessories' ? 'USB Power Adapter' : 'Whole Wheat Biscuits',
+        net_quantity: category === 'Cosmetics' ? '50 ml' : '200 g',
+        unit_of_measurement: category === 'Cosmetics' ? 'ml' : 'g',
         mrp: '₹50',
         manufacturing_date: '08/2026',
         expiry_date: '08/2027',
         batch_number: 'B2608',
-        manufacturer_name: 'NutriGrain Foods Pvt Ltd',
+        manufacturer_name: 'Sample Packaging Entity Pvt Ltd',
         manufacturer_address: 'MIDC Pune 411019',
         consumer_care_number: '18001234567',
-        ingredients: 'Whole Wheat Flour, Sugar',
+        ingredients: category === 'Electronic accessories' ? undefined : 'Natural Extracts, Aqua',
+        nutritional_info: category === 'Packaged foods' ? 'Energy 450 kcal per 100g' : undefined,
+        veg_non_veg: category === 'Packaged foods' ? 'Vegetarian' : undefined,
       },
       rule_version_date: targetDate,
+      is_imported: category === 'Imported commodities',
       captured_sides: ['front', 'back'],
     })
     setSimResult(res)
@@ -45,7 +67,7 @@ export const RegulatoryTimeMachinePage: React.FC = () => {
         <div>
           <h1 className="font-display text-2xl font-bold">Regulatory Time Machine</h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            Browse verified Legal Metrology rule versions and simulate packaging compliance against historical or current effective dates.
+            Evaluate packaging against historical, currently effective, superseded, or published future amendments based on official Gazette dates.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -53,37 +75,45 @@ export const RegulatoryTimeMachinePage: React.FC = () => {
             <Calendar className="h-4 w-4 text-sky-400" />
             <Input type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} className="w-40 font-mono-tech" />
           </div>
-          <Select value={category} onChange={(e) => setCategory(e.target.value)} className="w-44">
+          <Select value={category} onChange={(e) => setCategory(e.target.value)} className="w-48">
             <option value="Packaged foods">Packaged foods</option>
             <option value="Cosmetics">Cosmetics</option>
+            <option value="Electronic accessories">Electronic accessories</option>
             <option value="Imported commodities">Imported commodities</option>
           </Select>
-          <Button size="sm" variant="outline" onClick={() => setTargetDate('2019-06-01')}>Pre-2022 USP</Button>
-          <Button size="sm" variant="outline" onClick={() => setTargetDate('2026-12-07')}>Current 2026</Button>
+          <Button size="sm" variant="outline" onClick={() => setTargetDate('2017-06-01')}>2017 Pre-Origin</Button>
+          <Button size="sm" variant="outline" onClick={() => setTargetDate('2019-06-01')}>2019 Pre-USP</Button>
+          <Button size="sm" variant="outline" onClick={() => setTargetDate('2023-06-01')}>2023 Transition</Button>
+          <Button size="sm" variant="outline" onClick={() => setTargetDate('2026-12-14')}>Current 2026</Button>
+          <Button size="sm" variant="outline" onClick={() => setTargetDate('2099-02-01')}>Future 2099</Button>
         </div>
       </div>
 
       {/* Simulation output for selected date */}
       {simResult && (
         <Card className="space-y-3 border-sky-500/30">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-display text-base font-bold">
-              <History className="h-5 w-5 text-sky-400" /> Evaluation Snapshot on {targetDate} (Sample Label without Unit Sale Price)
+              <History className="h-5 w-5 text-sky-400" /> Regulatory Evaluation Snapshot as of {targetDate} ({category})
             </div>
             <StatusBadge status={simResult.overall_status} />
           </div>
           <p className="text-xs text-[var(--text-secondary)]">
-            Notice how selecting a date before <strong className="text-sky-400">2022-10-01</strong> marks Unit Sale Price (Rule 6(1)(e) Amendment) as <em>Not Applicable</em>, whereas dates on or after 2022-10-01 flag missing USP!
+            Evaluates rules strictly active on <strong className="text-sky-400 font-mono-tech">{targetDate}</strong>. Sample excludes Unit Sale Price & Country of Origin so amendment transitions are visible immediately (e.g. Pre-2018 vs Post-2018 Rule 6(10), Pre-2022 vs Post-2024 G.S.R. 722(E) Unit Sale Price).
           </p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {(simResult.findings || []).map((f: any) => (
               <div key={f.rule_code} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 text-xs space-y-1">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-mono-tech text-sky-400">{f.rule_code}</span>
                   <StatusBadge status={f.status} />
                 </div>
                 <div className="font-medium">{f.what_was_checked}</div>
-                <div className="text-[11px] text-[var(--text-secondary)]">Version: {f.rule_version}</div>
+                <div className="text-[11px] text-indigo-300">{f.government_authority}</div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  Version: {f.rule_version}{f.official_document_ref ? ` • ${f.official_document_ref}` : ''}
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)]">{f.explanation}</div>
               </div>
             ))}
           </div>
@@ -92,7 +122,7 @@ export const RegulatoryTimeMachinePage: React.FC = () => {
 
       {/* Amendment Timeline */}
       <Card className="space-y-4">
-        <h2 className="font-display text-base font-bold">Verified Regulatory Amendment Timeline</h2>
+        <h2 className="font-display text-base font-bold">Version-Controlled Amendment & Quarantine Timeline</h2>
         <div className="space-y-3">
           {rules.map((r) => (
             <div key={r.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4 space-y-2 text-xs">
@@ -100,26 +130,41 @@ export const RegulatoryTimeMachinePage: React.FC = () => {
                 <div>
                   <span className="font-mono-tech text-sky-400 mr-2">{r.rule_code}</span>
                   <span className="font-semibold text-sm">{r.title}</span>
+                  <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                    {r.government_authority} • {r.regulation_name} ({r.clause_reference})
+                  </div>
                 </div>
-                <Badge tone={r.verification_status === 'verified' ? 'success' : 'warning'}>
-                  {r.verification_status.toUpperCase()}
-                </Badge>
+                <div className="flex items-center gap-1.5">
+                  <Badge tone={r.human_review_status === 'quarantined' ? 'danger' : r.verification_status === 'verified' ? 'success' : 'warning'}>
+                    {r.human_review_status === 'quarantined' ? 'DRAFT / QUARANTINED' : r.verification_status.toUpperCase()}
+                  </Badge>
+                  {r.official_source_url && (
+                    <a href={r.official_source_url} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline inline-flex items-center gap-1">
+                      Source <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
               </div>
               <div className="space-y-2 pt-1">
-                {(r.versions || []).map((v: any) => (
-                  <div key={v.id} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono-tech text-indigo-400">v{v.version} • Effective: {v.effective_date}</span>
-                      <Badge tone={v.status_label === 'effective' ? 'info' : v.status_label === 'historical' ? 'neutral' : 'warning'}>
-                        {v.status_label}
-                      </Badge>
+                {(r.versions || []).map((v: any) => {
+                  const vb = versionBadgeInfo(v.status_label)
+                  return (
+                    <div key={v.id} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono-tech text-indigo-400">
+                          v{v.version} • Effective: {v.effective_date}
+                          {v.superseded_date ? ` • Superseded: ${v.superseded_date}` : ''}
+                          {v.official_document_ref ? ` • ${v.official_document_ref}` : ''}
+                        </span>
+                        <Badge tone={vb.tone}>{vb.text}</Badge>
+                      </div>
+                      {v.previous_requirement && (
+                        <div className="mt-1 text-[11px] text-[var(--text-secondary)]">Previous: {v.previous_requirement}</div>
+                      )}
+                      <div className="mt-1">{v.updated_requirement}</div>
                     </div>
-                    {v.previous_requirement && (
-                      <div className="mt-1 text-[11px] text-[var(--text-secondary)]">Previous: {v.previous_requirement}</div>
-                    )}
-                    <div className="mt-1">{v.updated_requirement}</div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             </div>
           ))}

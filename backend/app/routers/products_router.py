@@ -55,6 +55,11 @@ async def decode_barcode_endpoint(
     lookup = None
     if decoded.get("detected") and decoded.get("barcode") and decoded.get("format_valid"):
         lookup = await lookup_product_barcode_first(decoded["barcode"], barcode_format=decoded.get("barcode_format"), db=db)
+        if lookup:
+            from app.services.gtin_validation_service import are_gtins_equivalent
+            ret_bc = lookup.get("barcode")
+            if ret_bc and not are_gtins_equivalent(decoded["barcode"], ret_bc):
+                lookup = None
 
     return {
         "image_url": f"/api/files/uploads/{tmp_name}",
@@ -186,6 +191,11 @@ def save_verified_product_endpoint(
     db: Session = Depends(get_db),
 ):
     try:
+        if payload.get("identity_conflict") or payload.get("save_to_kb_allowed") is False:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot save to Knowledge Base while product identity has unresolved conflicts.",
+            )
         role_name = current_user.role.name if current_user.role else "consumer"
         ver_status = (
             "manufacturer_provided"

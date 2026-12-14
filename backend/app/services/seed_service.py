@@ -20,13 +20,14 @@ from app.models import (
     ProductBatch,
     ProductClassification,
     PurchaseReceipt,
+    RegulatorySourceDocument,
     Role,
     User,
 )
 from app.security import hash_password
 from app.services.image_quality import compute_perceptual_hash, evaluate_image_quality
 from app.services.rule_engine import evaluate_compliance
-from app.services.rules_seed import VERIFIED_RULES_DATA
+from app.services.rules_seed import VERIFIED_RULES_DATA, VERIFIED_SOURCE_DOCUMENTS
 
 settings = get_settings()
 
@@ -99,40 +100,85 @@ def seed_database(db: Session) -> None:
             db.flush()
         users_by_email[email] = u
 
-    # 3. Verified Legal Rules
+    # 2b. Verified Official Source Documents (SHA-256 hash integrity)
+    for ddata in VERIFIED_SOURCE_DOCUMENTS:
+        sdoc = db.query(RegulatorySourceDocument).filter(RegulatorySourceDocument.doc_code == ddata["doc_code"]).first()
+        if not sdoc:
+            db.add(RegulatorySourceDocument(**ddata))
+        else:
+            for k in ("government_authority", "title", "official_document_ref", "source_url", "publication_date", "effective_date", "content_excerpt", "sha256_hash"):
+                setattr(sdoc, k, ddata[k])
+
+    # 3. Audited Version-Controlled Legal Rules (upsert metadata & versions cleanly on startup)
     for rdata in VERIFIED_RULES_DATA:
         rule = db.query(LegalRule).filter(LegalRule.rule_code == rdata["rule_code"]).first()
         if not rule:
             rule = LegalRule(
                 rule_code=rdata["rule_code"],
+                government_authority=rdata.get("government_authority", "Department of Consumer Affairs"),
                 regulation_name=rdata["regulation_name"],
                 clause_reference=rdata["clause_reference"],
+                official_document_ref=rdata.get("official_document_ref"),
                 official_source_url=rdata["official_source_url"],
+                source_document_hash=rdata.get("source_document_hash"),
                 title=rdata["title"],
                 description=rdata["description"],
                 plain_explanation=rdata["plain_explanation"],
                 applicable_categories=rdata["applicable_categories"],
                 package_characteristics=rdata["package_characteristics"],
                 required_declarations=rdata["required_declarations"],
+                required_evidence=rdata.get("required_evidence", []),
                 exemptions=rdata["exemptions"],
+                amendment_history=rdata.get("amendment_history", []),
+                publication_date=rdata.get("publication_date"),
+                effective_date=rdata.get("effective_date"),
+                superseded_date=rdata.get("superseded_date"),
+                last_verification_date=rdata.get("last_verification_date"),
+                human_review_status=rdata.get("human_review_status", "approved"),
                 severity=rdata["severity"],
                 verification_status=rdata["verification_status"],
                 is_active=True,
             )
             db.add(rule)
             db.flush()
-            for v in rdata["versions"]:
+        else:
+            for field in (
+                "government_authority", "regulation_name", "clause_reference", "official_document_ref",
+                "official_source_url", "source_document_hash", "title", "description", "plain_explanation",
+                "applicable_categories", "package_characteristics", "required_declarations", "required_evidence",
+                "exemptions", "amendment_history", "publication_date", "effective_date", "superseded_date",
+                "last_verification_date", "human_review_status", "severity", "verification_status",
+            ):
+                setattr(rule, field, rdata.get(field))
+
+        existing_versions = {v.version: v for v in rule.versions}
+        for v in rdata["versions"]:
+            ev = existing_versions.get(v["version"])
+            if not ev:
                 db.add(LegalRuleVersion(
                     rule_id=rule.id,
                     version=v["version"],
-                    effective_date=v["effective_date"],
-                    amendment_date=v["amendment_date"],
-                    previous_requirement=v["previous_requirement"],
+                    official_document_ref=v.get("official_document_ref"),
+                    publication_date=v.get("publication_date"),
+                    effective_date=v.get("effective_date"),
+                    amendment_date=v.get("amendment_date"),
+                    superseded_date=v.get("superseded_date"),
+                    source_document_hash=v.get("source_document_hash"),
+                    human_review_status=v.get("human_review_status", "approved"),
+                    previous_requirement=v.get("previous_requirement"),
                     updated_requirement=v["updated_requirement"],
                     validation_conditions=v["validation_conditions"],
                     correction_guidance=v["correction_guidance"],
                     status_label=v["status_label"],
                 ))
+            else:
+                for vf in (
+                    "official_document_ref", "publication_date", "effective_date", "amendment_date",
+                    "superseded_date", "source_document_hash", "human_review_status",
+                    "previous_requirement", "updated_requirement", "validation_conditions",
+                    "correction_guidance", "status_label",
+                ):
+                    setattr(ev, vf, v.get(vf))
     db.commit()
 
     # 4. Seed 3 Hackathon Demonstration Scenarios (if not already present)

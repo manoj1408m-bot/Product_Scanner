@@ -98,7 +98,6 @@ def list_demo_accounts():
             {"role": "consumer", "email": "consumer.demo@niyam360.in", "password": "Demo@1234", "label": "Demo Consumer"},
             {"role": "inspector", "email": "inspector.demo@niyam360.in", "password": "Demo@1234", "label": "Demo Legal Metrology Inspector"},
             {"role": "manufacturer", "email": "manufacturer.demo@niyam360.in", "password": "Demo@1234", "label": "Demo Manufacturer"},
-            {"role": "admin", "email": "admin.demo@niyam360.in", "password": "Demo@1234", "label": "Demo Sandbox Admin"},
         ],
     }
 

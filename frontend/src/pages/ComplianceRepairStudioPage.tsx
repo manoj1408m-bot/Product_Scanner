@@ -311,8 +311,8 @@ export const ComplianceRepairStudioPage: React.FC = () => {
               {(simResult?.after?.findings || [])
                 .filter((f: any) => f.status !== 'not_applicable')
                 .map((f: any) => (
-                  <div key={f.rule_code} className="flex items-center justify-between rounded-lg bg-[var(--bg-secondary)] px-3 py-2 text-xs">
-                    <span className="truncate pr-2">{f.what_was_checked}</span>
+                  <div key={f.rule_code} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-secondary)] px-3 py-2 text-xs">
+                    <span className="break-words pr-2 min-w-0 flex-1">{f.what_was_checked}</span>
                     <StatusBadge status={f.status} />
                   </div>
                 ))}

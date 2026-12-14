@@ -352,16 +352,26 @@ class LegalRule(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     rule_code = Column(String(80), unique=True, nullable=False, index=True)
+    government_authority = Column(String(200), nullable=False, default="Department of Consumer Affairs")
     regulation_name = Column(String(255), nullable=False)
     clause_reference = Column(String(150), nullable=False)
+    official_document_ref = Column(String(255), nullable=True)
     official_source_url = Column(String(500), nullable=False)
+    source_document_hash = Column(String(64), nullable=True)
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=False)
     plain_explanation = Column(Text, nullable=False)
     applicable_categories = Column(JSON, default=list)
     package_characteristics = Column(JSON, default=dict)
     required_declarations = Column(JSON, default=list)
+    required_evidence = Column(JSON, default=list)
     exemptions = Column(JSON, default=list)
+    amendment_history = Column(JSON, default=list)
+    publication_date = Column(String(30), nullable=True)
+    effective_date = Column(String(30), nullable=True)
+    superseded_date = Column(String(30), nullable=True)
+    last_verification_date = Column(String(30), nullable=True)
+    human_review_status = Column(String(40), default="approved")  # approved, pending_review, quarantined, rejected
     severity = Column(String(30), default="high")  # critical, high, medium, low
     verification_status = Column(String(30), default="verified")  # verified, unverified
     is_active = Column(Boolean, default=True)
@@ -377,14 +387,19 @@ class LegalRuleVersion(Base):
     id = Column(Integer, primary_key=True, index=True)
     rule_id = Column(Integer, ForeignKey("legal_rules.id", ondelete="CASCADE"), nullable=False, index=True)
     version = Column(String(30), nullable=False)
+    official_document_ref = Column(String(255), nullable=True)
+    publication_date = Column(String(30), nullable=True)
     effective_date = Column(String(30), nullable=False, index=True)
     amendment_date = Column(String(30), nullable=True)
     expiration_date = Column(String(30), nullable=True)
+    superseded_date = Column(String(30), nullable=True)
+    source_document_hash = Column(String(64), nullable=True)
+    human_review_status = Column(String(40), default="approved")  # approved, pending_review, quarantined, rejected
     previous_requirement = Column(Text, nullable=True)
     updated_requirement = Column(Text, nullable=False)
     validation_conditions = Column(JSON, default=dict)
     correction_guidance = Column(Text, nullable=False)
-    status_label = Column(String(30), default="effective")  # historical, effective, future
+    status_label = Column(String(40), default="effective")  # effective, historical, superseded, published_not_yet_effective, draft, future
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
     rule = relationship("LegalRule", back_populates="versions")
@@ -398,11 +413,16 @@ class ComplianceFinding(Base):
     rule_id = Column(Integer, ForeignKey("legal_rules.id"), nullable=True)
     rule_code = Column(String(80), nullable=False)
     rule_version = Column(String(30), default="2024.1")
+    government_authority = Column(String(200), nullable=True)
+    regulation_name = Column(String(255), nullable=True)
+    official_source_url = Column(String(500), nullable=True)
+    official_document_ref = Column(String(255), nullable=True)
     what_was_checked = Column(String(255), nullable=False)
     extracted_value = Column(Text, nullable=True)
     expected_requirement = Column(Text, nullable=False)
     legal_reference = Column(String(255), nullable=False)
-    status = Column(String(50), nullable=False, index=True)  # passed, potential_violation, missing_evidence, unreadable_information, not_applicable, manual_review_required, inspector_confirmed_violation
+    supporting_evidence = Column(Text, nullable=True)
+    status = Column(String(50), nullable=False, index=True)  # passed, potential_violation, missing_evidence, unreadable_information, not_applicable, manual_review_required, measurement_required, inspector_confirmed_violation
     severity = Column(String(30), default="medium")
     ocr_confidence = Column(Float, default=0.0)
     evidence_image_side = Column(String(30), nullable=True)
@@ -411,6 +431,42 @@ class ComplianceFinding(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
     investigation = relationship("Investigation", back_populates="findings")
+
+    @property
+    def compliance_status(self) -> str:
+        mapping = {
+            "passed": "PASS",
+            "potential_violation": "FAIL",
+            "missing_evidence": "NEEDS VERIFICATION",
+            "unreadable_information": "NEEDS VERIFICATION",
+            "manual_review_required": "NEEDS VERIFICATION",
+            "not_applicable": "NOT APPLICABLE",
+            "not_evaluated": "NOT EVALUATED",
+            "measurement_required": "NOT EVALUATED",
+        }
+        return mapping.get(self.status, "NEEDS VERIFICATION")
+
+    @compliance_status.setter
+    def compliance_status(self, _value: str) -> None:
+        pass
+
+    @property
+    def status_display(self) -> str:
+        mapping = {
+            "passed": "Pass",
+            "potential_violation": "Potential Non-Compliance",
+            "missing_evidence": "Needs Verification",
+            "unreadable_information": "Needs Verification",
+            "manual_review_required": "Human Review Required",
+            "not_applicable": "Not Applicable",
+            "not_evaluated": "Measurement Required",
+            "measurement_required": "Measurement Required",
+        }
+        return mapping.get(self.status, "Needs Verification")
+
+    @status_display.setter
+    def status_display(self, _value: str) -> None:
+        pass
 
 
 class ForensicFinding(Base):
@@ -470,15 +526,23 @@ class QuantityMeasurement(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     investigation_id = Column(Integer, ForeignKey("investigations.id", ondelete="CASCADE"), nullable=True, index=True)
+    product_identifier = Column(String(64), nullable=True, index=True)
     declared_net_quantity = Column(Float, nullable=False)
-    measurement_unit = Column(String(20), nullable=False)  # g, kg, ml, l
+    declaration_source = Column(String(200), nullable=True)
+    measurement_unit = Column(String(20), nullable=False)  # g, kg, ml, L, units, pcs
     measured_gross_weight = Column(Float, nullable=True)
     packaging_tare_weight = Column(Float, nullable=True)
     measured_net_weight = Column(Float, nullable=False)
+    volume_density_g_per_ml = Column(Float, nullable=True)
     absolute_difference = Column(Float, nullable=False)
+    quantity_shortage = Column(Float, nullable=True)
     percentage_difference = Column(Float, nullable=False)
     applicable_tolerance = Column(Float, nullable=True)
     is_within_tolerance = Column(Boolean, nullable=True)
+    evaluation_status = Column(String(64), nullable=True)
+    applicable_rule = Column(String(255), nullable=True)
+    measurement_evidence = Column(Text, nullable=True)
+    evaluation_payload = Column(JSON, default=dict)
     instrument_details = Column(String(255), nullable=True)
     measurement_uncertainty = Column(Float, nullable=True)
     disclaimer = Column(Text, nullable=False)
@@ -616,4 +680,62 @@ class ScanJob(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class RegulatorySourceDocument(Base):
+    """Stores authentic official government source references & SHA-256 integrity hashes."""
+    __tablename__ = "regulatory_source_documents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    doc_code = Column(String(80), unique=True, nullable=False, index=True)
+    government_authority = Column(String(200), nullable=False)
+    title = Column(String(255), nullable=False)
+    official_document_ref = Column(String(255), nullable=False)
+    source_url = Column(String(500), nullable=False)
+    publication_date = Column(String(30), nullable=True)
+    effective_date = Column(String(30), nullable=True)
+    content_excerpt = Column(Text, nullable=False)
+    sha256_hash = Column(String(64), nullable=False, index=True)
+    last_checked_at = Column(DateTime(timezone=True), nullable=True)
+    check_status = Column(String(50), default="verified_seed")  # verified_seed, unchanged, updated_pending_review, unreachable
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class RegulatoryUpdateAlert(Base):
+    """Stores detected updates from government portals awaiting authorized human review before activation."""
+    __tablename__ = "regulatory_update_alerts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    source_doc_code = Column(String(80), nullable=False, index=True)
+    government_authority = Column(String(200), nullable=False)
+    source_url = Column(String(500), nullable=False)
+    detected_title = Column(String(255), nullable=False)
+    detected_summary = Column(Text, nullable=False)
+    previous_hash = Column(String(64), nullable=True)
+    detected_hash = Column(String(64), nullable=True)
+    review_status = Column(String(40), default="pending_review", index=True)  # pending_review, approved, rejected
+    reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    review_notes = Column(Text, nullable=True)
+    proposed_rule_payload = Column(JSON, default=dict)
+    detected_at = Column(DateTime(timezone=True), default=utcnow)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class LicenseVerificationRecord(Base):
+    """Tracks official portal/API verification state for FSSAI, BIS CRS, and CDSCO numbers."""
+    __tablename__ = "license_verification_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    investigation_id = Column(Integer, ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False, index=True)
+    authority = Column(String(120), nullable=False)  # FSSAI, BIS, CDSCO
+    license_type = Column(String(120), nullable=False)  # FSSAI License No., BIS CRS R-Number, CDSCO Cosmetic RC
+    detected_number = Column(String(120), nullable=True)
+    format_valid = Column(Boolean, default=False)
+    portal_name = Column(String(200), nullable=False)
+    portal_url = Column(String(500), nullable=False)
+    verification_status = Column(String(64), default="detected_unverified")  # detected_unverified, manually_verified_portal, verification_failed, unavailable_api
+    evidence_notes = Column(Text, nullable=True)
+    verified_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 

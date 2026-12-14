@@ -129,13 +129,17 @@ class ReviewDecisionRequest(BaseModel):
 
 class QuantityVerifyRequest(BaseModel):
     investigation_id: Optional[int] = None
-    declared_net_quantity: float = Field(..., gt=0)
-    measurement_unit: str = Field(default="g")  # g, kg, ml, l
+    product_identifier: Optional[str] = None
+    declared_net_quantity: float
+    declaration_source: Optional[str] = None
+    measurement_unit: str = Field(default="g")  # g, kg, ml, L, units, pcs
     measured_gross_weight: Optional[float] = None
     packaging_tare_weight: Optional[float] = None
     measured_net_weight: Optional[float] = None
-    instrument_details: Optional[str] = "Manual digital scale entry"
-    measurement_uncertainty: Optional[float] = 0.5
+    measurement_basis: Optional[str] = None  # gravimetric, volumetric, count
+    volume_density_g_per_ml: Optional[float] = None
+    instrument_details: Optional[str] = None
+    measurement_uncertainty: Optional[float] = None
 
 
 class StressTestRunRequest(BaseModel):

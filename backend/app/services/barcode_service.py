@@ -70,6 +70,8 @@ async def search_products_by_name_brand(
 
         score = round(min(0.99, name_sim * 0.48 + brand_sim * 0.24 + cat_match + qty_match + india_boost), 3)
         item["match_score"] = score
+        item["match_tier"] = "unverified_candidate"
+        item["exact_gtin_match"] = False
         candidates.append(item)
 
     q_tokens = [tok for tok in query_terms.lower().split() if len(tok) >= 3]

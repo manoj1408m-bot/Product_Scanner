@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.models import Product, ProductBatch, ProductKnowledgeEntry
+from app.services.extraction_quality_service import is_valid_extracted_product_name
 from app.services.gtin_validation_service import validate_and_normalize_gtin
 
 
@@ -30,6 +31,14 @@ def lookup_knowledge_base(db: Optional[Session], barcode: str) -> Optional[Dict[
     )
     entry = q.first()
     if entry:
+        vstat = str(entry.verification_status or "")
+        pname_low = str(entry.product_name or "").strip().lower()
+        if (
+            vstat.startswith("quarantined")
+            or pname_low in ("product not yet identified", "product identity requires verification")
+            or not is_valid_extracted_product_name(entry.product_name)
+        ):
+            return None
         return {
             "provider": "Manufacturer Catalog" if entry.is_manufacturer_catalog else "NIYAM 360 Knowledge Base",
             "verification_status": (
@@ -73,7 +82,7 @@ def lookup_knowledge_base(db: Optional[Session], barcode: str) -> Optional[Dict[
             "last_updated": entry.updated_at.isoformat() if entry.updated_at else None,
         }
 
-    # Also check legacy Product table if not yet promoted to ProductKnowledgeEntry
+    # Legacy Product fallback skipped if KB explicitly quarantined this GTIN
     prod = db.query(Product).filter(Product.barcode == barcode).first()
     if prod:
         return {
@@ -111,9 +120,16 @@ def save_to_knowledge_base(
 
     bc = norm["barcode"]
     gtin14 = norm.get("gtin_14")
+    if payload.get("identity_conflict") or payload.get("save_to_kb_allowed") is False:
+        raise ValueError("Cannot save product to Knowledge Base while conflicting product identities remain unresolved.")
+
     pname = str(payload.get("product_name") or "").strip()
-    if not pname or pname.lower() == "product not yet identified":
-        raise ValueError("A valid product name is required before saving to the Knowledge Base.")
+    if (
+        not pname
+        or pname.lower() in ("product not yet identified", "product identity requires verification")
+        or not is_valid_extracted_product_name(pname)
+    ):
+        raise ValueError("A valid resolved product name is required before saving to the Knowledge Base.")
 
     existing = db.query(ProductKnowledgeEntry).filter(
         (ProductKnowledgeEntry.barcode == bc) | (ProductKnowledgeEntry.gtin_14 == gtin14)

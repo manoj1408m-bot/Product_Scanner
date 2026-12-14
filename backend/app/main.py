@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
+from sqlalchemy import inspect, text
 
 from app.config import get_settings
 from app.database import Base, SessionLocal, engine
@@ -25,9 +26,64 @@ settings = get_settings()
 limiter = Limiter(key_func=get_remote_address, default_limits=["120/minute"])
 
 
+def _ensure_sqlite_column_migrations():
+    """Safely add newly introduced columns on existing SQLite DBs without losing records."""
+    table_additions = {
+        "quantity_measurements": [
+            ("product_identifier", "VARCHAR(64)"),
+            ("declaration_source", "VARCHAR(200)"),
+            ("volume_density_g_per_ml", "FLOAT"),
+            ("quantity_shortage", "FLOAT"),
+            ("evaluation_status", "VARCHAR(64)"),
+            ("applicable_rule", "VARCHAR(255)"),
+            ("measurement_evidence", "TEXT"),
+            ("evaluation_payload", "JSON"),
+        ],
+        "legal_rules": [
+            ("government_authority", "VARCHAR(200) DEFAULT 'Department of Consumer Affairs'"),
+            ("official_document_ref", "VARCHAR(255)"),
+            ("source_document_hash", "VARCHAR(64)"),
+            ("required_evidence", "JSON"),
+            ("amendment_history", "JSON"),
+            ("publication_date", "VARCHAR(30)"),
+            ("effective_date", "VARCHAR(30)"),
+            ("superseded_date", "VARCHAR(30)"),
+            ("last_verification_date", "VARCHAR(30)"),
+            ("human_review_status", "VARCHAR(40) DEFAULT 'approved'"),
+        ],
+        "legal_rule_versions": [
+            ("official_document_ref", "VARCHAR(255)"),
+            ("publication_date", "VARCHAR(30)"),
+            ("superseded_date", "VARCHAR(30)"),
+            ("source_document_hash", "VARCHAR(64)"),
+            ("human_review_status", "VARCHAR(40) DEFAULT 'approved'"),
+        ],
+        "compliance_findings": [
+            ("government_authority", "VARCHAR(200)"),
+            ("regulation_name", "VARCHAR(255)"),
+            ("official_source_url", "VARCHAR(500)"),
+            ("official_document_ref", "VARCHAR(255)"),
+            ("supporting_evidence", "TEXT"),
+        ],
+    }
+    try:
+        insp = inspect(engine)
+        with engine.begin() as conn:
+            for tbl, cols in table_additions.items():
+                if not insp.has_table(tbl):
+                    continue
+                existing = {c["name"] for c in insp.get_columns(tbl)}
+                for col_name, col_type in cols:
+                    if col_name not in existing:
+                        conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN {col_name} {col_type}"))
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    _ensure_sqlite_column_migrations()
     db = SessionLocal()
     try:
         seed_database(db)

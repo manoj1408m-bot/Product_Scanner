@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Download,
   Edit3,
+  ExternalLink,
   FileCheck,
   Layers,
   PlusCircle,
@@ -216,6 +217,27 @@ export const InvestigationWorkspacePage: React.FC = () => {
       URL.revokeObjectURL(url)
       await loadInvestigation(investigation.id)
       setInfoMsg(`PDF Report ${rep.report_code} generated (SHA-256: ${rep.sha256_checksum.slice(0, 16)}...).`)
+    } catch (err: any) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleVerifyPortalLicense = async (authority: string, detectedNumber: string, verificationStatus: 'manually_verified_portal' | 'verification_failed') => {
+    if (!investigation || !detectedNumber) return
+    setLoading(true)
+    setError('')
+    try {
+      await api.post('/api/verification/official-license', {
+        investigation_id: investigation.id,
+        authority,
+        detected_number: detectedNumber,
+        verification_status: verificationStatus,
+        evidence_notes: `Checked on official ${authority} portal by ${user?.email || 'reviewer'}.`,
+      })
+      await loadInvestigation(investigation.id)
+      setInfoMsg(`${authority} portal verification status recorded.`)
     } catch (err: any) {
       setError(err.message)
     } finally {
@@ -628,8 +650,11 @@ Note: Submitted with supporting packaging images and purchase receipt for offici
               {(investigation.findings || []).map((f: any) => (
                 <div key={f.id || f.rule_code} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono-tech text-xs text-sky-400">{f.rule_code} (v{f.rule_version})</span>
+                      {f.government_authority && (
+                        <Badge tone="info">{f.government_authority}</Badge>
+                      )}
                       <span className="font-semibold text-sm">{f.what_was_checked}</span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -637,7 +662,27 @@ Note: Submitted with supporting packaging images and purchase receipt for offici
                       <StatusBadge status={f.status} />
                     </div>
                   </div>
-                  <div className="text-xs text-[var(--text-secondary)]">{f.legal_reference}</div>
+                  <div className="text-xs text-[var(--text-secondary)] flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span>{f.legal_reference}</span>
+                    {f.official_document_ref && (
+                      <span className="font-mono-tech text-indigo-300">{f.official_document_ref}</span>
+                    )}
+                    {f.official_source_url && (
+                      <a href={f.official_source_url} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline inline-flex items-center gap-1">
+                        Official Source <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] rounded-lg bg-[var(--bg-card)] p-2.5 border border-[var(--border-subtle)]">
+                    <div>
+                      <span className="text-[var(--text-secondary)]">Detected Declaration: </span>
+                      <strong>{f.extracted_value || 'Not detected'}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[var(--text-secondary)]">Supporting Evidence: </span>
+                      <span>{f.supporting_evidence || (f.evidence_image_side ? `Physical ${f.evidence_image_side} image` : 'Package record')}</span>
+                    </div>
+                  </div>
                   <p className="text-xs">{f.explanation}</p>
                   {f.status !== 'passed' && f.status !== 'not_applicable' && (
                     <div className="rounded-lg bg-sky-500/10 px-3 py-2 text-xs text-sky-300">
@@ -648,6 +693,55 @@ Note: Submitted with supporting packaging images and purchase receipt for offici
               ))}
             </div>
           </Card>
+
+          {/* Official Government Licence & Portal Verification */}
+          {(investigation.official_licenses?.checks || []).length > 0 && (
+            <Card className="border-sky-500/30 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-base font-bold">Official Government Licence / Certification Verification</h3>
+                <span className="text-[11px] text-amber-400">Detected licence numbers remain unverified until confirmed via official government portal</span>
+              </div>
+              <div className="space-y-2.5">
+                {investigation.official_licenses.checks.map((lc: any) => (
+                  <div key={lc.authority} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 text-xs space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <strong className="text-sky-300">{lc.authority}</strong> — {lc.license_type}
+                        <div className="font-mono-tech text-[11px] text-[var(--text-primary)] mt-0.5">
+                          Detected Number: {lc.detected_number || 'Not detected on label'}
+                        </div>
+                      </div>
+                      <Badge tone={lc.verification_status === 'manually_verified_portal' ? 'success' : lc.verification_status === 'verification_failed' ? 'danger' : 'warning'}>
+                        {lc.verification_status === 'manually_verified_portal'
+                          ? 'Verified via Official Portal'
+                          : lc.verification_status === 'verification_failed'
+                            ? 'Portal Verification Failed'
+                            : lc.detected_number
+                              ? 'Detected (Unverified)'
+                              : 'Not Detected'}
+                      </Badge>
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">{lc.format_note} • {lc.instructions}</div>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <a href={lc.portal_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px] text-sky-300 hover:bg-sky-500/20">
+                        Open {lc.portal_name} <ExternalLink className="h-3 w-3" />
+                      </a>
+                      {lc.detected_number && ['inspector', 'admin', 'manufacturer'].includes(user?.role || '') && (
+                        <>
+                          <Button size="sm" variant="outline" onClick={() => handleVerifyPortalLicense(lc.authority, lc.detected_number, 'manually_verified_portal')} disabled={loading}>
+                            Mark Portal Verified
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => handleVerifyPortalLicense(lc.authority, lc.detected_number, 'verification_failed')} disabled={loading}>
+                            Mark Invalid
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
 
           {/* Inspector Review Panel */}
           {(user?.role === 'inspector' || user?.role === 'admin') && (
