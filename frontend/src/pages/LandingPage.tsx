@@ -20,7 +20,6 @@ import {
   Scale,
   ScanBarcode,
   Shield,
-  Sparkles,
   Sun,
   TrendingUp,
   Wrench,
@@ -88,22 +87,21 @@ export const LandingPage: React.FC = () => {
       <header className="sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)]/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-sky-400 to-indigo-500 font-display text-sm font-bold text-slate-950">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500 font-display text-xs font-semibold text-slate-950">
               N360
             </div>
             <div>
-              <span className="font-display text-lg font-bold tracking-tight">NIYAM 360</span>
-              <span className="ml-2 hidden rounded border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono-tech text-[10px] text-sky-400 sm:inline-block">
-                SIH26034
+              <span className="font-display text-base font-semibold tracking-tight">NIYAM 360</span>
+              <span className="ml-2 hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2 py-0.5 font-mono-tech text-[10px] text-[var(--text-secondary)] sm:inline-block">
+                Legal Metrology Compliance
               </span>
             </div>
           </div>
 
           <nav className="hidden items-center gap-6 text-sm text-[var(--text-secondary)] md:flex">
-            <a href="#problem" className="hover:text-[var(--text-primary)]">Problem</a>
-            <a href="#four-layer" className="hover:text-[var(--text-primary)]">Quad-Layer</a>
-            <a href="#innovations" className="hover:text-[var(--text-primary)]">Innovations</a>
-            <a href="#sdg" className="hover:text-[var(--text-primary)]">SDG Impact</a>
+            <a href="#problem" className="hover:text-[var(--text-primary)]">Overview</a>
+            <a href="#four-layer" className="hover:text-[var(--text-primary)]">Verification</a>
+            <a href="#innovations" className="hover:text-[var(--text-primary)]">Capabilities</a>
           </nav>
 
           <div className="hidden items-center gap-3 md:flex">
@@ -119,7 +117,7 @@ export const LandingPage: React.FC = () => {
               <Button variant="outline" size="sm">Sign In</Button>
             </Link>
             <Link to="/auth?demo=true">
-              <Button size="sm">View Live Demo</Button>
+              <Button size="sm">Demo Access</Button>
             </Link>
           </div>
 
@@ -136,65 +134,58 @@ export const LandingPage: React.FC = () => {
         {mobileMenuOpen && (
           <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-4 py-4 md:hidden space-y-3">
             <div className="flex flex-col gap-2 text-sm">
-              <a href="#problem" onClick={() => setMobileMenuOpen(false)}>Problem Overview</a>
-              <a href="#four-layer" onClick={() => setMobileMenuOpen(false)}>Quad-Layer Engine</a>
-              <a href="#innovations" onClick={() => setMobileMenuOpen(false)}>Innovations</a>
-              <a href="#sdg" onClick={() => setMobileMenuOpen(false)}>SDG Mapping</a>
+              <a href="#problem" onClick={() => setMobileMenuOpen(false)}>Overview</a>
+              <a href="#four-layer" onClick={() => setMobileMenuOpen(false)}>Verification</a>
+              <a href="#innovations" onClick={() => setMobileMenuOpen(false)}>Capabilities</a>
             </div>
             <div className="flex gap-2 pt-2">
               <Link to="/auth" className="flex-1"><Button variant="outline" className="w-full" size="sm">Sign In</Button></Link>
-              <Link to="/auth?demo=true" className="flex-1"><Button className="w-full" size="sm">Live Demo</Button></Link>
+              <Link to="/auth?demo=true" className="flex-1"><Button className="w-full" size="sm">Demo Access</Button></Link>
             </div>
           </div>
         )}
       </header>
 
       {/* Hero Section */}
-      <section className="relative overflow-hidden border-b border-[var(--border-subtle)] py-14 sm:py-20">
+      <section className="relative border-b border-[var(--border-subtle)] py-12 sm:py-16">
         <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
           <motion.div
-            initial={reducedMotion ? false : { opacity: 0, y: 16 }}
+            initial={reducedMotion ? false : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45 }}
-            className="lg:col-span-7 space-y-6"
+            transition={{ duration: 0.35 }}
+            className="lg:col-span-7 space-y-5"
           >
-            <div className="inline-flex items-center gap-2 rounded-full border border-sky-500/30 bg-sky-500/10 px-3.5 py-1 text-xs font-medium text-sky-400">
-              <Sparkles className="h-3.5 w-3.5" />
-              Scan. Investigate. Verify. Prevent.
+            <div className="inline-flex items-center gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-1 font-mono-tech text-xs text-sky-400">
+              PACKAGED COMMODITY COMPLIANCE PLATFORM
             </div>
-            <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl lg:text-[3.25rem] leading-[1.12]">
-              NIYAM 360
-              <span className="mt-2 block bg-gradient-to-r from-sky-400 to-indigo-400 bg-clip-text text-transparent">
-                The Future of Intelligent Product Compliance.
-              </span>
+            <h1 className="font-display text-3xl font-semibold tracking-tight leading-tight">
+              NIYAM 360 — Regulatory Compliance &amp; Evidence Verification
             </h1>
-            <p className="max-w-2xl text-base leading-relaxed text-[var(--text-secondary)] sm:text-lg">
-              An autonomous AI-powered inspection platform that investigates packaged commodities,
-              cross-verifies product information and detects potential regulatory violations through
-              intelligent evidence analysis.
+            <p className="max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)] sm:text-base">
+              Inspects packaged commodity labels against Legal Metrology (Packaged Commodities) Rules, 2011 using barcode lookup, OCR extraction, physical quantity verification, and multi-source evidence checks.
             </p>
             <div className="flex flex-wrap gap-3 pt-1">
               <Link to="/auth">
-                <Button size="lg">
+                <Button size="md">
                   Start Investigation <ArrowRight className="h-4 w-4" />
                 </Button>
               </Link>
               <a href="#innovations">
-                <Button variant="outline" size="lg">Explore Platform</Button>
+                <Button variant="outline" size="md">Platform Capabilities</Button>
               </a>
               <Link to="/auth?demo=true">
-                <Button variant="secondary" size="lg">View Live Demo</Button>
+                <Button variant="secondary" size="md">Demo Access</Button>
               </Link>
             </div>
             <p className="text-xs text-[var(--text-secondary)]">
-              Built for Legal Metrology (Packaged Commodities) Rules, 2011 • Deterministic Rule Engine • No fabricated inspection statistics
+              Legal Metrology (Packaged Commodities) Rules, 2011 • Deterministic Rule Engine • Evidence-Based Verification
             </p>
           </motion.div>
 
           <div className="lg:col-span-5">
             <Suspense
               fallback={
-                <div className="flex h-[400px] items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-sm text-[var(--text-secondary)]">
+                <div className="flex h-[380px] items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-sm text-[var(--text-secondary)]">
                   Loading Interactive 3D Package Twin...
                 </div>
               }
@@ -209,8 +200,8 @@ export const LandingPage: React.FC = () => {
       <section id="problem" className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
           <Card className="space-y-4">
-            <Badge tone="warning">Problem Statement • SIH26034</Badge>
-            <h2 className="font-display text-2xl font-bold">Why Conventional OCR Scanners Fall Short</h2>
+            <Badge tone="neutral">Regulatory Scope</Badge>
+            <h2 className="font-display text-xl font-semibold">Limitations of Single-Scan OCR</h2>
             <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
               Basic barcode or OCR apps scan a single front photo and fail when mandatory declarations (MRP, manufacturer address, consumer care, country of origin) sit on rear or side panels, or when blurred glare hides text. Worse, they cannot detect MRP overcharging on purchase receipts or discrepancies on e-commerce listings.
             </p>
@@ -227,8 +218,8 @@ export const LandingPage: React.FC = () => {
           </Card>
 
           <Card className="space-y-4">
-            <Badge tone="info">Autonomous Investigation Workflow</Badge>
-            <h2 className="font-display text-2xl font-bold">How NIYAM 360 Investigates</h2>
+            <Badge tone="info">Inspection Workflow</Badge>
+            <h2 className="font-display text-xl font-semibold">Verification Pipeline</h2>
             <div className="space-y-3 text-sm">
               {[
                 ['1. Observe & Quality Gate', 'Scans barcode (EAN/UPC/QR) and checks blur, brightness, glare & resolution before OCR.'],
@@ -253,10 +244,10 @@ export const LandingPage: React.FC = () => {
       <section id="four-layer" className="border-y border-[var(--border-subtle)] bg-[var(--bg-secondary)]/60 py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="mb-8 max-w-2xl">
-            <Badge tone="info">Flagship Architecture</Badge>
-            <h2 className="mt-2 font-display text-3xl font-bold">Interactive Quad-Layer Verification Engine</h2>
+            <Badge tone="info">Verification Model</Badge>
+            <h2 className="mt-2 font-display text-2xl font-semibold">Quad-Layer Cross-Verification</h2>
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
-              Click any evidence layer below to inspect how NIYAM 360 cross-verifies independent sources while ensuring external discrepancies alone are never treated as confirmed violations.
+              Inspect how NIYAM 360 compares independent evidence sources while ensuring external discrepancies alone are never treated as confirmed violations.
             </p>
           </div>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -266,13 +257,13 @@ export const LandingPage: React.FC = () => {
                   key={layer.id}
                   type="button"
                   onClick={() => setActiveLayer(layer)}
-                  className={`text-left rounded-xl border p-4 transition cursor-pointer ${
+                  className={`text-left rounded-lg border p-4 transition cursor-pointer ${
                     activeLayer.id === layer.id
-                      ? `${layer.color} ring-2 ring-sky-400/50`
+                      ? `${layer.color} ring-1 ring-sky-400/50`
                       : 'border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-sky-500/40'
                   }`}
                 >
-                  <div className="font-display text-sm font-bold">{layer.title}</div>
+                  <div className="font-display text-sm font-semibold">{layer.title}</div>
                   <div className="mt-1 font-mono-tech text-xs opacity-80">{layer.subtitle}</div>
                 </button>
               ))}
@@ -291,19 +282,19 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* 10 Innovations */}
-      <section id="innovations" className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
-        <div className="mb-10 max-w-2xl">
-          <Badge tone="info">10 Core Innovations</Badge>
-          <h2 className="mt-2 font-display text-3xl font-bold">Built as an Investigation Ecosystem</h2>
+      {/* Core Modules */}
+      <section id="innovations" className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
+        <div className="mb-8 max-w-2xl">
+          <Badge tone="neutral">Platform Modules</Badge>
+          <h2 className="mt-2 font-display text-2xl font-semibold">Inspection &amp; Compliance Modules</h2>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           {INNOVATIONS.map((item) => (
-            <Card key={item.title} className="flex flex-col gap-3 hover:border-sky-500/40 transition">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-500/10 text-sky-400">
-                <item.icon className="h-5 w-5" />
+            <Card key={item.title} className="flex flex-col gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-md bg-sky-500/10 text-sky-400">
+                <item.icon className="h-4 w-4" />
               </div>
-              <h3 className="font-display text-sm font-bold">{item.title}</h3>
+              <h3 className="font-display text-sm font-semibold">{item.title}</h3>
               <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{item.desc}</p>
             </Card>
           ))}
@@ -340,60 +331,18 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* SDG Mapping */}
-      <section id="sdg" className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
-        <div className="mb-8 max-w-2xl">
-          <Badge tone="success">Sustainable Development Alignment</Badge>
-          <h2 className="mt-2 font-display text-3xl font-bold">UN SDG Goal Mapping</h2>
-          <p className="mt-2 text-xs text-[var(--text-secondary)]">
-            Conceptual alignment only; NIYAM 360 does not claim official United Nations or government endorsement.
-          </p>
-        </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <Card className="space-y-2 border-amber-500/30">
-            <div className="font-mono-tech text-xs text-amber-400">PRIMARY • SDG 12</div>
-            <h3 className="font-display text-lg font-bold">Responsible Consumption & Production</h3>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Promotes transparent product declarations, honest unit-price labelling, and informed consumer decisions.
-            </p>
-          </Card>
-          <Card className="space-y-2 border-sky-500/30">
-            <div className="font-mono-tech text-xs text-sky-400">PRIMARY • SDG 16</div>
-            <h3 className="font-display text-lg font-bold">Peace, Justice & Strong Institutions</h3>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Supports evidence-based regulatory inspection, versioned legal transparency, and audit-logged enforcement.
-            </p>
-          </Card>
-          <Card className="space-y-2 border-indigo-500/30">
-            <div className="font-mono-tech text-xs text-indigo-400">PRIMARY • SDG 9</div>
-            <h3 className="font-display text-lg font-bold">Industry, Innovation & Infrastructure</h3>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Advances regulatory technology infrastructure using computer vision, 3D twins, and automated pre-print repair.
-            </p>
-          </Card>
-        </div>
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4 text-xs">
-            <span className="font-semibold text-emerald-400">Indirect / Conditional • SDG 3 (Good Health & Well-being):</span> Clearer allergen, ingredient, and expiry visibility helps consumers avoid expired or mislabelled consumables.
-          </div>
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4 text-xs">
-            <span className="font-semibold text-sky-400">Indirect / Conditional • SDG 8 (Decent Work & Economic Growth):</span> Fair market pricing and pre-production compliance checks reduce recall penalties for MSMEs.
-          </div>
-        </div>
-      </section>
-
       {/* CTA */}
-      <section className="border-t border-[var(--border-subtle)] bg-gradient-to-r from-sky-500/10 via-indigo-500/10 to-sky-500/10 py-14">
+      <section className="border-t border-[var(--border-subtle)] bg-[var(--bg-secondary)] py-12">
         <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-6 px-4 text-center sm:flex-row sm:text-left">
           <div>
-            <h2 className="font-display text-2xl font-bold">Ready to Investigate a Packaged Commodity?</h2>
+            <h2 className="font-display text-xl font-semibold">Start a Packaged Commodity Investigation</h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Launch the interactive workspace or explore the 3 pre-built hackathon demonstration scenarios.
+              Open the inspection workspace or sign in using a demo role account to review sample cases.
             </p>
           </div>
           <div className="flex gap-3">
-            <Link to="/auth?demo=true"><Button size="lg">Open Demo Mode</Button></Link>
-            <Link to="/auth"><Button variant="outline" size="lg">Create Account</Button></Link>
+            <Link to="/auth?demo=true"><Button size="md">Demo Access</Button></Link>
+            <Link to="/auth"><Button variant="outline" size="md">Create Account</Button></Link>
           </div>
         </div>
       </section>
@@ -403,11 +352,11 @@ export const LandingPage: React.FC = () => {
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6">
           <div className="flex items-center gap-2">
             <ScanBarcode className="h-4 w-4 text-sky-400" />
-            <span>NIYAM 360 • Autonomous Packaged Commodity Compliance Investigator (SIH26034)</span>
+            <span>NIYAM 360 • Packaged Commodity Compliance Investigator</span>
           </div>
           <div className="flex items-center gap-4">
             <span className="inline-flex items-center gap-1"><Globe2 className="h-3.5 w-3.5" /> Legal Metrology Rules, 2011</span>
-            <span className="inline-flex items-center gap-1"><FileCheck2 className="h-3.5 w-3.5" /> Evidence-Driven RegTech</span>
+            <span className="inline-flex items-center gap-1"><FileCheck2 className="h-3.5 w-3.5" /> Evidence-Driven Compliance</span>
           </div>
         </div>
       </footer>

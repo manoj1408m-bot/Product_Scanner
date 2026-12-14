@@ -65,9 +65,10 @@ export const RegulatoryTimeMachinePage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="font-display text-2xl font-bold">Regulatory Time Machine</h1>
+          <span className="font-mono-tech text-[11px] uppercase tracking-wider text-sky-400">NIYAM 360</span>
+          <h1 className="font-display text-2xl sm:text-[28px] font-semibold">Regulatory Time Machine</h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            Evaluate packaging against historical, currently effective, superseded, or published future amendments based on official Gazette dates.
+            Compare historical, currently effective, and amended Legal Metrology rule versions by date.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -120,12 +121,12 @@ export const RegulatoryTimeMachinePage: React.FC = () => {
         </Card>
       )}
 
-      {/* Amendment Timeline */}
+      {/* Amendment Comparison Table */}
       <Card className="space-y-4">
-        <h2 className="font-display text-base font-bold">Version-Controlled Amendment & Quarantine Timeline</h2>
-        <div className="space-y-3">
+        <h2 className="font-display text-base font-semibold">Regulatory Version Comparison</h2>
+        <div className="space-y-4">
           {rules.map((r) => (
-            <div key={r.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4 space-y-2 text-xs">
+            <div key={r.id} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4 space-y-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="font-mono-tech text-sky-400 mr-2">{r.rule_code}</span>
@@ -145,26 +146,46 @@ export const RegulatoryTimeMachinePage: React.FC = () => {
                   )}
                 </div>
               </div>
-              <div className="space-y-2 pt-1">
-                {(r.versions || []).map((v: any) => {
-                  const vb = versionBadgeInfo(v.status_label)
-                  return (
-                    <div key={v.id} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono-tech text-indigo-400">
-                          v{v.version} • Effective: {v.effective_date}
-                          {v.superseded_date ? ` • Superseded: ${v.superseded_date}` : ''}
-                          {v.official_document_ref ? ` • ${v.official_document_ref}` : ''}
-                        </span>
-                        <Badge tone={vb.tone}>{vb.text}</Badge>
-                      </div>
-                      {v.previous_requirement && (
-                        <div className="mt-1 text-[11px] text-[var(--text-secondary)]">Previous: {v.previous_requirement}</div>
-                      )}
-                      <div className="mt-1">{v.updated_requirement}</div>
-                    </div>
-                  )
-                })}
+              <div className="overflow-x-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)]">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                    <tr>
+                      <th className="px-3 py-2">Version</th>
+                      <th className="px-3 py-2">Effective Date</th>
+                      <th className="px-3 py-2">Previous Version</th>
+                      <th className="px-3 py-2">Current Requirement / Changes</th>
+                      <th className="px-3 py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {(r.versions || []).map((v: any) => {
+                      const vb = versionBadgeInfo(v.status_label)
+                      return (
+                        <tr key={v.id} className="align-top">
+                          <td className="px-3 py-2 font-mono-tech text-sky-400">
+                            v{v.version}
+                            {v.official_document_ref && (
+                              <div className="text-[10px] text-[var(--text-secondary)]">{v.official_document_ref}</div>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 font-mono-tech text-[11px]">
+                            <div>{v.effective_date}</div>
+                            {v.superseded_date && (
+                              <div className="text-[10px] text-[var(--text-secondary)]">Superseded: {v.superseded_date}</div>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                            {v.previous_requirement || 'Initial baseline'}
+                          </td>
+                          <td className="px-3 py-2 text-[11px]">{v.updated_requirement}</td>
+                          <td className="px-3 py-2">
+                            <Badge tone={vb.tone}>{vb.text}</Badge>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
               </div>
             </div>
           ))}

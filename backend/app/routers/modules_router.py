@@ -509,7 +509,7 @@ def list_demo_scenarios(db: Session = Depends(get_db)):
         .all()
     )
     return {
-        "notice": "Simulated Hackathon Demonstration Scenarios using synthetic product labels and clearly labeled demo catalog data.",
+        "notice": "Simulated Demonstration Scenarios using synthetic product labels and clearly labeled demo catalog data.",
         "scenarios": [
             {
                 "id": d.id,

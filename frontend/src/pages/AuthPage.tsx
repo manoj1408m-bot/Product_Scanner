@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ShieldAlert, Sparkles, UserCheck } from 'lucide-react'
+import { ArrowLeft, ShieldAlert, UserCheck } from 'lucide-react'
 import { Button, Card, Input, Select, Badge } from '@/components/ui/primitives'
 import { useAuth } from '@/context/AuthContext'
 
@@ -73,9 +73,9 @@ export const AuthPage: React.FC = () => {
           {/* Standard Auth */}
           <Card className="lg:col-span-6 space-y-5">
             <div>
-              <span className="font-mono-tech text-xs text-sky-400">ROLE-BASED ACCESS CONTROL</span>
-              <h1 className="mt-1 font-display text-2xl font-bold">
-                {mode === 'login' ? 'Sign In to NIYAM 360' : 'Create an Investigation Account'}
+              <span className="font-mono-tech text-xs text-sky-400">ACCESS PORTAL</span>
+              <h1 className="mt-1 font-display text-2xl font-semibold">
+                {mode === 'login' ? 'Sign in to NIYAM 360' : 'Create Account'}
               </h1>
             </div>
 
@@ -172,31 +172,31 @@ export const AuthPage: React.FC = () => {
             </form>
           </Card>
 
-          {/* Clearly Labeled Demo Accounts */}
-          <Card className={`lg:col-span-6 space-y-4 ${highlightDemo ? 'ring-2 ring-sky-400/60' : ''}`}>
+          {/* Demo Access */}
+          <Card className={`lg:col-span-6 space-y-4 ${highlightDemo ? 'ring-1 ring-sky-400/50' : ''}`}>
             <div className="flex items-center justify-between">
-              <Badge tone="warning"><Sparkles className="h-3 w-3" /> Hackathon Demonstration Mode</Badge>
+              <Badge tone="neutral">Demo Access</Badge>
               <span className="font-mono-tech text-[11px] text-[var(--text-secondary)]">Password: Demo@1234</span>
             </div>
-            <h2 className="font-display text-xl font-bold">One-Click Role Demo Accounts</h2>
+            <h2 className="font-display text-lg font-semibold">Role-Based Demo Accounts</h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              Demo accounts operate in an isolated demonstration scope with synthetic product scenarios and cannot alter production/admin records.
+              Demo accounts operate in an isolated scope with sample scenarios and cannot modify production records.
             </p>
             <div className="space-y-2.5">
               {DEMO_ACCOUNTS.map((acc) => (
                 <div
                   key={acc.email}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3"
+                  className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3"
                 >
                   <div>
-                    <div className="flex items-center gap-2 text-sm font-semibold">
+                    <div className="flex items-center gap-2 text-sm font-medium">
                       <UserCheck className="h-4 w-4 text-sky-400" /> {acc.role}
                     </div>
                     <div className="mt-0.5 text-xs text-[var(--text-secondary)]">{acc.desc}</div>
                     <div className="mt-1 font-mono-tech text-[11px] text-sky-400">{acc.email}</div>
                   </div>
                   <Button size="sm" variant="secondary" disabled={submitting} onClick={() => handleDemoLogin(acc.email)}>
-                    Enter Demo
+                    Sign In
                   </Button>
                 </div>
               ))}

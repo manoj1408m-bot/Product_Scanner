@@ -13,7 +13,6 @@ import {
   Receipt,
   ScanBarcode,
   ShieldCheck,
-  Sparkles,
   Upload,
 } from 'lucide-react'
 import { api, resolveApiUrl } from '@/lib/api'
@@ -41,7 +40,6 @@ export const InvestigationWorkspacePage: React.FC = () => {
   const [uploadSide, setUploadSide] = useState('front')
   const [language, setLanguage] = useState('en')
   const [showOcrBoxes, setShowOcrBoxes] = useState(true)
-  const [presentationMode, setPresentationMode] = useState(demoParam)
 
   // Manual field edit
   const [editingField, setEditingField] = useState<string | null>(null)
@@ -249,9 +247,10 @@ export const InvestigationWorkspacePage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="font-display text-2xl font-bold">Autonomous Investigation Workspace</h1>
+          <span className="font-mono-tech text-[11px] uppercase tracking-wider text-sky-400">NIYAM 360</span>
+          <h1 className="font-display text-2xl sm:text-[28px] font-semibold">Investigation Workspace</h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            Guided multi-angle package evidence collection, OCR extraction, and deterministic Legal Metrology evaluation.
+            Multi-angle package evidence collection, OCR extraction, and deterministic Legal Metrology evaluation.
           </p>
         </div>
         {investigation && (
@@ -266,45 +265,29 @@ export const InvestigationWorkspacePage: React.FC = () => {
         )}
       </div>
 
-      {/* Hackathon Demo Scenario Switcher */}
-      <Card className="border-amber-500/30 bg-amber-500/5 p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 text-xs">
-            <Sparkles className="h-4 w-4 text-amber-400 shrink-0" />
-            <span className="font-semibold text-amber-300">Hackathon Demo Scenarios (Synthetic Labels):</span>
+      {/* Sample Reference Investigations (when in demo scope) */}
+      {(demoParam || demoScenarios.length > 0) && !investigation && (
+        <Card className="p-3.5">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-xs font-medium text-[var(--text-secondary)]">Sample Reference Cases:</span>
+            <div className="flex flex-wrap gap-2">
+              {demoScenarios.map((sc, idx) => (
+                <Button
+                  key={sc.id}
+                  size="sm"
+                  variant={investigation?.id === sc.id ? 'primary' : 'outline'}
+                  onClick={() => {
+                    setSearchParams({ id: String(sc.id) })
+                    loadInvestigation(sc.id)
+                  }}
+                >
+                  Case {idx + 1}: {sc.demo_scenario === 'scenario_1_passing' ? 'Passing' : sc.demo_scenario === 'scenario_2_non_compliant' ? 'Missing Declarations' : 'Cross-Layer Mismatch'}
+                </Button>
+              ))}
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {demoScenarios.map((sc, idx) => (
-              <Button
-                key={sc.id}
-                size="sm"
-                variant={investigation?.id === sc.id ? 'primary' : 'outline'}
-                onClick={() => {
-                  setSearchParams({ id: String(sc.id) })
-                  loadInvestigation(sc.id)
-                }}
-              >
-                Scenario {idx + 1}: {sc.demo_scenario === 'scenario_1_passing' ? 'Passing' : sc.demo_scenario === 'scenario_2_non_compliant' ? 'Missing Decl.' : 'Quad-Layer'}
-              </Button>
-            ))}
-            <Button
-              size="sm"
-              variant={presentationMode ? 'secondary' : 'ghost'}
-              onClick={() => setPresentationMode((v) => !v)}
-            >
-              {presentationMode ? 'Hide Judge Walkthrough' : 'Judge Walkthrough'}
-            </Button>
-          </div>
-        </div>
-        {presentationMode && (
-          <div className="mt-3 rounded-lg border border-amber-500/30 bg-[var(--bg-card)] p-3 text-xs text-[var(--text-secondary)]">
-            <strong className="text-amber-300">Interactive Presentation Mode:</strong>{' '}
-            <strong>Scenario 1</strong> demonstrates a passing food package across barcode, OCR, Legal Metrology rules & SHA-256 PDF export.{' '}
-            <strong>Scenario 2</strong> shows missing MRP/Consumer Care/Expiry, autonomous evidence requests, forensic flagging & Repair Studio fixes.{' '}
-            <strong>Scenario 3</strong> showcases Quad-Layer Verification catching an online quantity/origin discrepancy and receipt MRP overcharging.
-          </div>
-        )}
-      </Card>
+        </Card>
+      )}
 
       {error && (
         <div className="flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-400">
@@ -373,10 +356,10 @@ export const InvestigationWorkspacePage: React.FC = () => {
               </div>
             </div>
 
-            {/* Autonomous Agent Timeline */}
-            <div className="rounded-xl border border-sky-500/25 bg-sky-500/5 p-4 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-semibold text-sky-400">
-                <Bot className="h-4 w-4" /> AUTONOMOUS AI INSPECTION AGENT
+            {/* Workflow Timeline */}
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-medium text-sky-400">
+                <Bot className="h-4 w-4" /> INVESTIGATION WORKFLOW STAGES
               </div>
               <div className="flex flex-wrap gap-2">
                 {(investigation.agent?.timeline || []).map((st: any) => (
@@ -643,54 +626,58 @@ Note: Submitted with supporting packaging images and purchase receipt for offici
           {/* Evaluated Legal Rules */}
           <Card className="space-y-4">
             <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-              <h3 className="font-display text-base font-bold">Legal Metrology & Sector Compliance Findings</h3>
+              <h3 className="font-display text-base font-semibold">Legal Metrology &amp; Sector Compliance Findings</h3>
               <span className="text-[11px] text-amber-400">Passing evaluated checks does not certify full legal compliance.</span>
             </div>
-            <div className="space-y-3">
-              {(investigation.findings || []).map((f: any) => (
-                <div key={f.id || f.rule_code} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono-tech text-xs text-sky-400">{f.rule_code} (v{f.rule_version})</span>
-                      {f.government_authority && (
-                        <Badge tone="info">{f.government_authority}</Badge>
-                      )}
-                      <span className="font-semibold text-sm">{f.what_was_checked}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono-tech text-[11px] text-[var(--text-secondary)]">OCR: {Math.round((f.ocr_confidence || 0) * 100)}%</span>
-                      <StatusBadge status={f.status} />
-                    </div>
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)] flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span>{f.legal_reference}</span>
-                    {f.official_document_ref && (
-                      <span className="font-mono-tech text-indigo-300">{f.official_document_ref}</span>
-                    )}
-                    {f.official_source_url && (
-                      <a href={f.official_source_url} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline inline-flex items-center gap-1">
-                        Official Source <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] rounded-lg bg-[var(--bg-card)] p-2.5 border border-[var(--border-subtle)]">
-                    <div>
-                      <span className="text-[var(--text-secondary)]">Detected Declaration: </span>
-                      <strong>{f.extracted_value || 'Not detected'}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[var(--text-secondary)]">Supporting Evidence: </span>
-                      <span>{f.supporting_evidence || (f.evidence_image_side ? `Physical ${f.evidence_image_side} image` : 'Package record')}</span>
-                    </div>
-                  </div>
-                  <p className="text-xs">{f.explanation}</p>
-                  {f.status !== 'passed' && f.status !== 'not_applicable' && (
-                    <div className="rounded-lg bg-sky-500/10 px-3 py-2 text-xs text-sky-300">
-                      <strong>Suggested Corrective Action:</strong> {f.suggested_correction}
-                    </div>
-                  )}
-                </div>
-              ))}
+            <div className="overflow-x-auto rounded-md border border-[var(--border-subtle)]">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]">
+                  <tr>
+                    <th className="px-3 py-2.5">Requirement</th>
+                    <th className="px-3 py-2.5">Detected Evidence</th>
+                    <th className="px-3 py-2.5">Regulation</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5">Reason &amp; Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {(investigation.findings || []).map((f: any) => (
+                    <tr key={f.id || f.rule_code} className="align-top">
+                      <td className="px-3 py-3 font-medium text-[var(--text-primary)]">
+                        <div>{f.what_was_checked}</div>
+                        {f.government_authority && (
+                          <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">{f.government_authority}</div>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 font-mono-tech text-[11px]">
+                        <div>{f.extracted_value || 'Not detected'}</div>
+                        <div className="mt-0.5 text-[var(--text-secondary)]">
+                          {f.supporting_evidence || (f.evidence_image_side ? `Physical ${f.evidence_image_side} image` : 'Package record')}
+                          {f.ocr_confidence ? ` (${Math.round(f.ocr_confidence * 100)}%)` : ''}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3 text-[11px] text-[var(--text-secondary)]">
+                        <div className="font-mono-tech text-sky-400">{f.rule_code} v{f.rule_version}</div>
+                        <div>{f.legal_reference}</div>
+                        {f.official_source_url && (
+                          <a href={f.official_source_url} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline inline-flex items-center gap-1 mt-0.5">
+                            Source <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </td>
+                      <td className="px-3 py-3">
+                        <StatusBadge status={f.status} />
+                      </td>
+                      <td className="px-3 py-3 text-[11px] space-y-1">
+                        <div className="text-[var(--text-secondary)]">{f.explanation}</div>
+                        {f.status !== 'passed' && f.status !== 'not_applicable' && f.suggested_correction && (
+                          <div className="text-sky-300">Action: {f.suggested_correction}</div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </Card>
 

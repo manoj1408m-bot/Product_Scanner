@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Download, Save, Sparkles, Wrench } from 'lucide-react'
+import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Download, Save, Wrench } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Badge, Button, Card, Input, Select, StatusBadge } from '@/components/ui/primitives'
 
@@ -231,8 +231,8 @@ export const ComplianceRepairStudioPage: React.FC = () => {
         <div className="lg:col-span-6 space-y-6">
           <Card className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 font-display text-sm font-bold">
-                <Sparkles className="h-4 w-4 text-sky-400" /> Corrected Digital Label Preview
+              <div className="flex items-center gap-2 font-display text-sm font-semibold">
+                <Wrench className="h-4 w-4 text-sky-400" /> Corrected Digital Label Preview
               </div>
               <div className="flex items-center gap-2">
                 <div className="flex gap-1">

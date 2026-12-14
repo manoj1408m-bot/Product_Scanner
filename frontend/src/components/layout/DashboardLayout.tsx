@@ -20,7 +20,6 @@ import {
   Scale,
   SearchCheck,
   Settings,
-  Sparkles,
   Sun,
   TrendingUp,
   Wifi,
@@ -42,23 +41,54 @@ interface NavItem {
   end?: boolean
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { to: '/app', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/app/investigate', label: 'Start Investigation', icon: SearchCheck },
-  { to: '/app/scanner', label: 'Live Scanner', icon: Camera },
-  { to: '/app/quad-layer', label: 'Quad-Layer Verification', icon: Layers },
-  { to: '/app/digital-twin', label: 'Product Digital Twin', icon: Box },
-  { to: '/app/forensics', label: 'Label Forensics', icon: Eye },
-  { to: '/app/batches', label: 'Batch Intelligence', icon: GitBranch, roles: ['inspector', 'manufacturer', 'admin'] },
-  { to: '/app/repair-studio', label: 'Compliance Repair Studio', icon: Wrench, roles: ['manufacturer', 'inspector', 'admin'] },
-  { to: '/app/quantity', label: 'Quantity Verification', icon: Scale },
-  { to: '/app/time-machine', label: 'Regulatory Time Machine', icon: History },
-  { to: '/app/predictive', label: 'Predictive Intelligence', icon: TrendingUp, roles: ['inspector', 'admin'] },
-  { to: '/app/stress-lab', label: 'Stress Testing Lab', icon: FlaskConical },
-  { to: '/app/history', label: 'Investigation History', icon: FileText },
-  { to: '/app/reports', label: 'Reports', icon: FileText },
-  { to: '/app/rules', label: 'Legal Rule Library', icon: BookOpen },
-  { to: '/app/settings', label: 'Settings', icon: Settings },
+interface NavGroup {
+  heading: string
+  items: NavItem[]
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    heading: 'OVERVIEW',
+    items: [{ to: '/app', label: 'Dashboard', icon: LayoutDashboard, end: true }],
+  },
+  {
+    heading: 'INVESTIGATION',
+    items: [
+      { to: '/app/investigate', label: 'Start Investigation', icon: SearchCheck },
+      { to: '/app/scanner', label: 'Live Scanner', icon: Camera },
+      { to: '/app/history', label: 'Investigation History', icon: FileText },
+    ],
+  },
+  {
+    heading: 'VERIFICATION',
+    items: [
+      { to: '/app/quad-layer', label: 'Quad-Layer Verification', icon: Layers },
+      { to: '/app/quantity', label: 'Physical Quantity Verification', icon: Scale },
+      { to: '/app/forensics', label: 'Label Forensics', icon: Eye, roles: ['inspector', 'manufacturer', 'admin'] },
+    ],
+  },
+  {
+    heading: 'INTELLIGENCE',
+    items: [
+      { to: '/app/digital-twin', label: 'Product Digital Twin', icon: Box, roles: ['inspector', 'manufacturer', 'admin'] },
+      { to: '/app/batches', label: 'Batch Intelligence', icon: GitBranch, roles: ['inspector', 'manufacturer', 'admin'] },
+      { to: '/app/time-machine', label: 'Regulatory Time Machine', icon: History, roles: ['inspector', 'manufacturer', 'admin'] },
+      { to: '/app/predictive', label: 'Predictive Intelligence', icon: TrendingUp, roles: ['inspector', 'admin'] },
+      { to: '/app/stress-lab', label: 'Stress Testing Lab', icon: FlaskConical, roles: ['inspector', 'admin'] },
+    ],
+  },
+  {
+    heading: 'COMPLIANCE',
+    items: [
+      { to: '/app/repair-studio', label: 'Compliance Repair Studio', icon: Wrench, roles: ['manufacturer', 'inspector', 'admin'] },
+      { to: '/app/rules', label: 'Legal Rule Library', icon: BookOpen },
+      { to: '/app/reports', label: 'Reports', icon: FileText },
+    ],
+  },
+  {
+    heading: 'SYSTEM',
+    items: [{ to: '/app/settings', label: 'Settings', icon: Settings }],
+  },
 ]
 
 export const DashboardLayout: React.FC = () => {
@@ -92,24 +122,27 @@ export const DashboardLayout: React.FC = () => {
     }
   }, [])
 
-  const visibleNav = NAV_ITEMS.filter((item) => !item.roles || (user && item.roles.includes(user.role)))
+  const visibleGroups = NAV_GROUPS.map((g) => ({
+    heading: g.heading,
+    items: g.items.filter((item) => !item.roles || (user && item.roles.includes(user.role))),
+  })).filter((g) => g.items.length > 0)
 
   return (
     <div className="flex min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)]">
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-secondary)] transition-transform lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-secondary)] transition-transform duration-150 lg:static lg:translate-x-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3.5">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
           <Link to="/" className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-sky-400 to-indigo-500 font-display text-xs font-bold text-slate-950">
-              N360
+            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-sky-500 font-display text-xs font-bold text-slate-950">
+              N
             </div>
             <div>
-              <div className="font-display text-sm font-bold leading-none">NIYAM 360</div>
-              <div className="font-mono-tech text-[10px] text-sky-400">Compliance Investigator</div>
+              <div className="font-display text-sm font-semibold leading-none tracking-tight">NIYAM 360</div>
+              <div className="text-[10px] text-[var(--text-secondary)]">Regulatory Inspection</div>
             </div>
           </Link>
           <button
@@ -122,33 +155,40 @@ export const DashboardLayout: React.FC = () => {
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-0.5">
-          {visibleNav.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              onClick={() => setSidebarOpen(false)}
-              className={({ isActive }) =>
-                `flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
-                  isActive
-                    ? 'bg-sky-500/15 text-sky-400 border border-sky-500/30'
-                    : 'text-[var(--text-secondary)] hover:bg-slate-800/40 hover:text-[var(--text-primary)] border border-transparent'
-                }`
-              }
-            >
-              <item.icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{item.label}</span>
-            </NavLink>
+        <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
+          {visibleGroups.map((group) => (
+            <div key={group.heading} className="space-y-0.5">
+              <div className="px-2.5 pb-1 text-[10px] font-semibold tracking-wider text-[var(--text-secondary)]/80">
+                {group.heading}
+              </div>
+              {group.items.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  onClick={() => setSidebarOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 ${
+                      isActive
+                        ? 'bg-sky-500/15 text-sky-400'
+                        : 'text-[var(--text-secondary)] hover:bg-slate-800/40 hover:text-[var(--text-primary)]'
+                    }`
+                  }
+                >
+                  <item.icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
 
-        <div className="border-t border-[var(--border-subtle)] p-3 space-y-2.5">
-          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-xs">
-            <div className="font-semibold truncate">{user?.full_name}</div>
+        <div className="border-t border-[var(--border-subtle)] p-3 space-y-2">
+          <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-2 text-xs">
+            <div className="font-medium truncate">{user?.full_name}</div>
             <div className="mt-1 flex items-center justify-between">
-              <Badge tone="info">{user?.role.toUpperCase()}</Badge>
-              {user?.is_demo && <Badge tone="warning">DEMO</Badge>}
+              <span className="font-mono-tech text-[10px] uppercase text-sky-400">{user?.role}</span>
+              {user?.is_demo && <span className="font-mono-tech text-[10px] text-[var(--text-secondary)]">DEMO</span>}
             </div>
           </div>
           <Button
@@ -167,12 +207,12 @@ export const DashboardLayout: React.FC = () => {
 
       {/* Main Content */}
       <div className="flex flex-1 flex-col min-w-0">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-primary)]/90 px-4 py-3 backdrop-blur-md sm:px-6">
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-primary)]/95 px-4 py-2.5 backdrop-blur-sm sm:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden rounded-lg border border-[var(--border-subtle)] p-2"
+              className="lg:hidden rounded-md border border-[var(--border-subtle)] p-1.5"
               aria-label="Open menu"
             >
               <Menu className="h-4 w-4" />
@@ -186,11 +226,6 @@ export const DashboardLayout: React.FC = () => {
               {draftCount > 0 && (
                 <Link to="/app/scanner">
                   <Badge tone="info">{draftCount} Local Draft(s)</Badge>
-                </Link>
-              )}
-              {user?.is_demo && (
-                <Link to="/app/investigate?demo=true" className="hidden sm:inline-flex">
-                  <Badge tone="warning"><Sparkles className="h-3 w-3" /> Hackathon Demo Active</Badge>
                 </Link>
               )}
             </div>

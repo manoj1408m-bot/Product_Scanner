@@ -16,7 +16,6 @@ import {
   RefreshCw,
   ScanBarcode,
   Search,
-  Sparkles,
   SwitchCamera,
   UploadCloud,
   Wand2,
@@ -146,6 +145,7 @@ export const LiveScannerPage: React.FC = () => {
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [showBoxes, setShowBoxes] = useState(true)
   const [showAllFields, setShowAllFields] = useState(false)
+  const [showTechnicalDetails, setShowTechnicalDetails] = useState(false)
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -757,12 +757,10 @@ export const LiveScannerPage: React.FC = () => {
       {/* Header + Scan Mode Controls */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="font-display text-2xl font-bold">AI Image Recovery Studio & Live Scanner</h1>
-            <Badge tone="info">Adaptive Multi-Pass OCR</Badge>
-          </div>
+          <span className="font-mono-tech text-[11px] uppercase tracking-wider text-sky-400">NIYAM 360</span>
+          <h1 className="font-display text-2xl sm:text-[28px] font-semibold">Product Scanner &amp; Evidence Capture</h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            High-resolution camera capture, automatic blur/lighting/perspective recovery, barcode recovery, and confidence-validated extraction.
+            Capture or upload packaging images, decode barcodes, extract printed declarations, and verify identity.
           </p>
         </div>
 
@@ -795,6 +793,29 @@ export const LiveScannerPage: React.FC = () => {
             Auto Enhance: {autoEnhance ? 'ON' : 'OFF'}
           </button>
         </div>
+      </div>
+
+      {/* 6-Step Guided Workflow */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        {[
+          { step: '1. Provide Evidence', active: Boolean(scanResult || barcodeResult || selectedJob || barcode.trim()) },
+          { step: '2. Detect Barcode', active: Boolean(barcode.trim() || scanResult?.product_profile?.basic?.barcode) },
+          { step: '3. Identify Product', active: Boolean(barcodeResult?.profile || scanResult?.product_profile) },
+          { step: '4. Reference Lookup', active: Boolean(barcodeResult?.profile?.sources?.length || scanResult?.product_profile?.sources?.length) },
+          { step: '5. Verify Identity', active: Boolean((barcodeResult?.profile?.identified || scanResult?.product_profile?.identified) && !barcodeResult?.profile?.identity_conflict && !scanResult?.product_profile?.identity_conflict) },
+          { step: '6. Start Investigation', active: Boolean(scanResult || barcodeResult?.profile?.identified) },
+        ].map((item) => (
+          <div
+            key={item.step}
+            className={`rounded-md border px-2.5 py-2 text-[11px] font-medium ${
+              item.active
+                ? 'border-sky-500/40 bg-sky-500/10 text-sky-300'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]'
+            }`}
+          >
+            {item.step}
+          </div>
+        ))}
       </div>
 
       {/* Camera Capture & Barcode Panel */}
@@ -1234,7 +1255,7 @@ export const LiveScannerPage: React.FC = () => {
                 <Wand2 className="h-3.5 w-3.5" /> Auto Enhance
               </Button>
               <Button size="sm" variant="secondary" onClick={() => rerunFromStoredImage('deep')} disabled={busy}>
-                <Sparkles className="h-3.5 w-3.5" /> Deep Scan
+                <Search className="h-3.5 w-3.5" /> Deep Scan
               </Button>
               <Button size="sm" variant="outline" onClick={() => rerunFromStoredImage(scanMode)} disabled={busy}>
                 <RefreshCw className="h-3.5 w-3.5" /> Retry OCR
@@ -1274,6 +1295,9 @@ export const LiveScannerPage: React.FC = () => {
               />
             </div>
             <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setShowTechnicalDetails((v) => !v)}>
+                <Eye className="h-3.5 w-3.5" /> {showTechnicalDetails ? 'Hide Technical Details' : 'View Technical Details'}
+              </Button>
               <Button size="sm" variant="outline" onClick={handleGenerateDirectReport} disabled={busy}>
                 <FileText className="h-3.5 w-3.5" /> Generate Report
               </Button>
@@ -1282,6 +1306,9 @@ export const LiveScannerPage: React.FC = () => {
               </Button>
             </div>
           </Card>
+
+          {showTechnicalDetails && (
+            <div className="space-y-4">
 
           {/* Context-Specific Pipeline Status Messages */}
           {(scanResult.status_messages || []).length > 0 && (
@@ -1561,6 +1588,8 @@ export const LiveScannerPage: React.FC = () => {
               </table>
             </div>
           </Card>
+            </div>
+          )}
         </div>
       )}
     </div>

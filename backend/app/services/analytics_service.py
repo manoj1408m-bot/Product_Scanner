@@ -105,7 +105,7 @@ def compute_dashboard_analytics(db: Session, include_demo: bool = True, user_id:
         "rule_activity": rule_activity,
         "batch_alerts": batch_alerts,
         "recent_investigations": recent,
-        "data_transparency_note": "Dashboard counts reflect real stored database records; clearly tagged [DEMO] records represent synthetic hackathon scenarios.",
+        "data_transparency_note": "Dashboard counts reflect stored database records; clearly tagged [DEMO] records represent synthetic demonstration scenarios.",
     }
 
 

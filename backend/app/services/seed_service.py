@@ -181,7 +181,7 @@ def seed_database(db: Session) -> None:
                     setattr(ev, vf, v.get(vf))
     db.commit()
 
-    # 4. Seed 3 Hackathon Demonstration Scenarios (if not already present)
+    # 4. Seed 3 Sample Reference Scenarios (if not already present)
     if db.query(Investigation).filter(Investigation.is_demo == True).count() > 0:  # noqa: E712
         return
 

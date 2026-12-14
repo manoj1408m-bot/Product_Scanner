@@ -52,13 +52,23 @@ function getPinPosition(side: string, index: number): [number, number, number] {
   }
 }
 
+const FACE_ROTATIONS: Record<string, [number, number]> = {
+  front: [0, 0],
+  back: [0, Math.PI],
+  left: [0, Math.PI / 2],
+  right: [0, -Math.PI / 2],
+  top: [Math.PI / 2, 0],
+  bottom: [-Math.PI / 2, 0],
+}
+
 const TwinMesh: React.FC<{
   shape: string
   images: Array<{ side: string; url: string }>
   annotations: TwinAnnotation[]
   selectedId: string | null
+  focusedFace: string | null
   onSelectAnnotation: (a: TwinAnnotation) => void
-}> = ({ shape, images, annotations, selectedId, onSelectAnnotation }) => {
+}> = ({ shape, images, annotations, selectedId, focusedFace, onSelectAnnotation }) => {
   const groupRef = useRef<THREE.Group>(null)
   const [textures, setTextures] = useState<Record<string, THREE.Texture>>({})
 
@@ -83,9 +93,16 @@ const TwinMesh: React.FC<{
     }
   }, [images])
 
+  useEffect(() => {
+    if (groupRef.current && focusedFace && FACE_ROTATIONS[focusedFace]) {
+      const [rx, ry] = FACE_ROTATIONS[focusedFace]
+      groupRef.current.rotation.set(rx, ry, 0)
+    }
+  }, [focusedFace])
+
   useFrame((_, delta) => {
-    if (groupRef.current && !selectedId) {
-      groupRef.current.rotation.y += delta * 0.14
+    if (groupRef.current && !selectedId && !focusedFace) {
+      groupRef.current.rotation.y += delta * 0.08
     }
   })
 
@@ -161,6 +178,7 @@ export const ProductDigitalTwin3D: React.FC<ProductDigitalTwin3DProps> = ({
   force2D = false,
 }) => {
   const [use2D, setUse2D] = useState(force2D)
+  const [focusedFace, setFocusedFace] = useState<string | null>('front')
 
   if (use2D) {
     const sides = ['front', 'back', 'left', 'right', 'top', 'bottom']
@@ -215,18 +233,40 @@ export const ProductDigitalTwin3D: React.FC<ProductDigitalTwin3DProps> = ({
   }
 
   return (
-    <div className="relative h-[440px] w-full overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[#070B14]">
-      <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-2">
-        <span className="rounded-md bg-slate-950/80 px-2.5 py-1 text-[11px] font-mono-tech text-slate-300 border border-slate-700/60">
-          Approximate Visual Representation • Shape: {shape.toUpperCase()}
-        </span>
+    <div className="relative h-[440px] w-full overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[#070B14]">
+      <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
+        {(['front', 'back', 'left', 'right', 'top', 'bottom'] as const).map((face) => (
+          <button
+            key={face}
+            type="button"
+            onClick={() => setFocusedFace(face)}
+            className={`rounded border px-2 py-1 text-[11px] font-mono-tech uppercase cursor-pointer ${
+              focusedFace === face
+                ? 'border-sky-400 bg-sky-500/20 text-sky-300'
+                : 'border-slate-700 bg-slate-950/80 text-slate-300 hover:border-sky-400/50'
+            }`}
+          >
+            {face}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => setFocusedFace(null)}
+          className={`rounded border px-2 py-1 text-[11px] font-mono-tech cursor-pointer ${
+            focusedFace === null
+              ? 'border-sky-400 bg-sky-500/20 text-sky-300'
+              : 'border-slate-700 bg-slate-950/80 text-slate-300'
+          }`}
+        >
+          Auto
+        </button>
       </div>
       <button
         type="button"
         onClick={() => setUse2D(true)}
         className="absolute top-3 right-3 z-10 rounded-md border border-slate-700 bg-slate-950/80 px-2.5 py-1 text-xs text-slate-300 hover:border-sky-400 cursor-pointer"
       >
-        2D Package Fallback
+        2D Package View
       </button>
       <Canvas camera={{ position: [2.6, 1.4, 4.2], fov: 44 }} dpr={[1, 1.5]}>
         <ambientLight intensity={0.9} />
@@ -237,6 +277,7 @@ export const ProductDigitalTwin3D: React.FC<ProductDigitalTwin3DProps> = ({
           images={images}
           annotations={annotations}
           selectedId={selectedId}
+          focusedFace={focusedFace}
           onSelectAnnotation={onSelectAnnotation}
         />
         <OrbitControls enableDamping />

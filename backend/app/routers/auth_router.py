@@ -91,9 +91,9 @@ def get_me(current_user: User = Depends(get_current_user)):
 
 @router.get("/api/auth/demo-accounts")
 def list_demo_accounts():
-    """Return clearly labeled hackathon demonstration accounts (isolated from production records)."""
+    """Return clearly labeled demonstration accounts (isolated from production records)."""
     return {
-        "notice": "Demo accounts are strictly for hackathon demonstration and cannot modify real production/admin records.",
+        "notice": "Demo accounts are strictly for demonstration access and cannot modify production/admin records.",
         "accounts": [
             {"role": "consumer", "email": "consumer.demo@niyam360.in", "password": "Demo@1234", "label": "Demo Consumer"},
             {"role": "inspector", "email": "inspector.demo@niyam360.in", "password": "Demo@1234", "label": "Demo Legal Metrology Inspector"},

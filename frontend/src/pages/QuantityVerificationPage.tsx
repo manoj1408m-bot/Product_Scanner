@@ -311,15 +311,19 @@ export const QuantityVerificationPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl font-bold">Physical Quantity Verification</h1>
+        <span className="font-mono-tech text-[11px] uppercase tracking-wider text-sky-400">NIYAM 360</span>
+        <h1 className="font-display text-2xl sm:text-[28px] font-semibold">Physical Quantity Verification</h1>
         <p className="text-xs text-[var(--text-secondary)]">
           Dynamic investigation-linked quantity verification against Legal Metrology (Packaged Commodities) Rules, 2011 First Schedule tolerances.
         </p>
       </div>
 
-      {/* Selected Product Information Card */}
+      {/* SECTION 1: Selected Product Information Card */}
       {context && productInfo && (
-        <Card className="border-sky-500/30 bg-[var(--bg-card)]/90">
+        <Card className="bg-[var(--bg-card)] space-y-2">
+          <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+            Section 1 — Selected Investigation
+          </div>
           <div className="flex flex-wrap items-center gap-4">
             <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] flex items-center justify-center">
               {productInfo.image_url ? (
@@ -380,11 +384,16 @@ export const QuantityVerificationPage: React.FC = () => {
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left: Measurement Input Form */}
+        {/* Left: Section 2 Physical Measurement Input Form */}
         <Card className="lg:col-span-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-display text-base font-bold">
-              <Scale className="h-5 w-5 text-sky-400" /> Measurement Input
+            <div>
+              <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+                Section 2 — Physical Measurement
+              </div>
+              <div className="flex items-center gap-2 font-display text-base font-semibold mt-0.5">
+                <Scale className="h-4 w-4 text-sky-400" /> Measurement Input
+              </div>
             </div>
             {loadingContext && (
               <span className="inline-flex items-center gap-1.5 text-xs text-sky-400">
@@ -606,10 +615,15 @@ export const QuantityVerificationPage: React.FC = () => {
           </form>
         </Card>
 
-        {/* Right: Dynamic Tolerance Evaluation Result */}
+        {/* Right: Section 3 Dynamic Tolerance Evaluation Result */}
         <Card className="lg:col-span-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-base font-bold">Tolerance Evaluation Result</h2>
+            <div>
+              <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+                Section 3 — Tolerance Evaluation
+              </div>
+              <h2 className="font-display text-base font-semibold mt-0.5">Tolerance Evaluation Result</h2>
+            </div>
             {result?.evaluation_status && (
               <Badge tone={statusTone(result.evaluation_status)}>{result.evaluation_status}</Badge>
             )}

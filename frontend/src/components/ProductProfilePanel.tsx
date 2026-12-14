@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { api, resolveApiUrl } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
-import { Badge, Button, Card } from '@/components/ui/primitives'
+import { Badge, Button, Card, StatusBadge } from '@/components/ui/primitives'
 
 type TabKey =
   | 'overview'
@@ -36,7 +36,7 @@ const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'manufacturer', label: 'Manufacturer' },
   { key: 'batch', label: 'Batch Info' },
   { key: 'compliance', label: 'Compliance' },
-  { key: 'sources', label: 'Data Sources' },
+  { key: 'sources', label: 'View Source Evidence' },
 ]
 
 function ProvenanceBadge({ status }: { status?: string }) {
@@ -204,8 +204,8 @@ export const ProductProfilePanel: React.FC<{
   const canImportCatalog = user && ['manufacturer', 'inspector', 'admin'].includes(user.role)
 
   return (
-    <Card className="space-y-5 border-sky-500/30">
-      {/* Top Product Hero Header */}
+    <Card className="space-y-5">
+      {/* Top Product Summary Header */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
         {/* Product / Evidence Image */}
         <div className="md:col-span-4 space-y-2">
@@ -213,7 +213,7 @@ export const ProductProfilePanel: React.FC<{
             <span className="text-[11px] font-medium text-[var(--text-secondary)]">{imageBoxLabel}</span>
             {showingBarcodeCaptureOnly && <Badge tone="warning">Barcode Evidence</Badge>}
           </div>
-          <div className="flex h-56 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-slate-950 p-2">
+          <div className="flex h-52 items-center justify-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-slate-950 p-2">
             {currentImgUrl ? (
               <img src={currentImgUrl} alt={imageBoxLabel} className="max-h-full max-w-full object-contain rounded" />
             ) : (
@@ -248,19 +248,19 @@ export const ProductProfilePanel: React.FC<{
             <div className="flex flex-wrap items-center gap-2">
               {identityConflict ? (
                 <Badge tone="warning">
-                  <AlertTriangle className="h-3 w-3" /> Product identity requires verification
+                  <AlertTriangle className="h-3 w-3" /> IDENTITY NEEDS VERIFICATION
                 </Badge>
               ) : identStatus === 'Multiple conflicting records' ? (
                 <Badge tone="warning">
-                  <AlertTriangle className="h-3 w-3" /> Product identity requires verification (Multiple conflicting records)
+                  <AlertTriangle className="h-3 w-3" /> IDENTITY NEEDS VERIFICATION (Multiple conflicting records)
                 </Badge>
               ) : profile.identified ? (
                 <Badge tone="success">
-                  <CheckCircle2 className="h-3 w-3" /> {identStatus}
+                  <CheckCircle2 className="h-3 w-3" /> VERIFIED IDENTITY ({identStatus})
                 </Badge>
               ) : (
                 <Badge tone={identStatus === 'Invalid barcode' || identStatus === 'Barcode unreadable' ? 'danger' : 'warning'}>
-                  <Info className="h-3 w-3" /> {identStatus}
+                  <Info className="h-3 w-3" /> IDENTITY NEEDS VERIFICATION ({identStatus})
                 </Badge>
               )}
               {basic.barcode && (
@@ -280,7 +280,7 @@ export const ProductProfilePanel: React.FC<{
               )}
             </div>
 
-            <h2 className="font-display text-2xl font-bold leading-snug break-words">
+            <h2 className="font-display text-xl font-semibold leading-snug break-words">
               {identityConflict ? 'Product identity requires verification' : basic.product_name}
             </h2>
             <div className="text-xs text-[var(--text-secondary)] break-words">
@@ -703,26 +703,36 @@ export const ProductProfilePanel: React.FC<{
                     Coverage: {compliancePreview.declaration_coverage}%
                   </Badge>
                 </div>
-                <div className="space-y-2 max-h-56 overflow-y-auto">
-                  {(compliancePreview.findings || [])
-                    .filter((f: any) => f.status !== 'not_applicable')
-                    .map((f: any) => (
-                      <div key={f.rule_code} className="flex flex-wrap items-start justify-between gap-2 rounded-lg bg-[var(--bg-secondary)] p-2.5">
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="font-semibold break-words">
-                            {f.what_was_checked}{' '}
-                            <span className="font-mono-tech text-[10px] text-sky-400">({f.rule_code} v{f.rule_version})</span>
-                          </div>
-                          <div className="text-[11px] text-indigo-300">{f.government_authority || 'Department of Consumer Affairs'}</div>
-                          <div className="text-[11px] text-[var(--text-secondary)] break-words">
-                            {f.legal_reference}{f.official_document_ref ? ` (${f.official_document_ref})` : ''} — {f.explanation}
-                          </div>
-                        </div>
-                        <Badge tone={f.status === 'passed' ? 'success' : f.status === 'potential_violation' ? 'danger' : f.status === 'not_evaluated' ? 'neutral' : 'warning'}>
-                          {f.status_display || f.compliance_status || f.status.replace(/_/g, ' ')}
-                        </Badge>
-                      </div>
-                    ))}
+                <div className="overflow-x-auto max-h-72 overflow-y-auto rounded-md border border-[var(--border-subtle)]">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]">
+                      <tr>
+                        <th className="px-3 py-2">Requirement</th>
+                        <th className="px-3 py-2">Detected Evidence</th>
+                        <th className="px-3 py-2">Regulation</th>
+                        <th className="px-3 py-2">Status</th>
+                        <th className="px-3 py-2">Reason</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
+                      {(compliancePreview.findings || []).map((f: any) => (
+                        <tr key={f.rule_code} className="align-top">
+                          <td className="px-3 py-2 font-medium text-[var(--text-primary)]">{f.what_was_checked}</td>
+                          <td className="px-3 py-2 font-mono-tech text-[11px] text-[var(--text-secondary)]">
+                            {f.detected_value || (f.status === 'passed' ? 'Present on label' : 'Not detected')}
+                          </td>
+                          <td className="px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                            <span className="font-mono-tech text-sky-400">{f.rule_code}</span>
+                            {f.legal_reference ? ` • ${f.legal_reference}` : ''}
+                          </td>
+                          <td className="px-3 py-2">
+                            <StatusBadge status={f.status} />
+                          </td>
+                          <td className="px-3 py-2 text-[11px] text-[var(--text-secondary)]">{f.explanation}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
                 <p className="text-[11px] text-[var(--text-secondary)]">
                   {compliancePreview.score_explanation || compliancePreview.disclaimer}

@@ -30,9 +30,10 @@ export const RuleLibraryPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="font-display text-2xl font-bold">Verified Government Legal Rule Library</h1>
+          <span className="font-mono-tech text-[11px] uppercase tracking-wider text-sky-400">NIYAM 360</span>
+          <h1 className="font-display text-2xl sm:text-[28px] font-semibold">Legal Rule Library</h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            Version-controlled Indian regulatory rules backed by official Gazette references & SHA-256 source digests. Draft/quarantined entries are never enforced.
+            Version-controlled Government of India rules backed by official Gazette references &amp; SHA-256 digests. Draft entries are excluded from enforcement.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -54,36 +55,55 @@ export const RuleLibraryPage: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-7 space-y-3">
-          {rules.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              onClick={() => setSelectedRule(r)}
-              className={`w-full text-left rounded-xl border p-4 transition cursor-pointer ${
-                selectedRule?.id === r.id
-                  ? 'border-sky-400 bg-sky-500/10'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-sky-500/40'
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono-tech text-xs text-sky-400">{r.rule_code} • {r.clause_reference}</span>
-                <div className="flex items-center gap-1.5">
-                  <Badge tone={r.human_review_status === 'quarantined' ? 'danger' : r.verification_status === 'verified' ? 'success' : 'warning'}>
-                    {r.human_review_status === 'quarantined' ? 'QUARANTINED / DRAFT' : r.verification_status.toUpperCase()}
-                  </Badge>
-                </div>
-              </div>
-              <div className="mt-1 font-display text-base font-bold">{r.title}</div>
-              <div className="mt-1 text-xs text-[var(--text-secondary)]">
-                {r.government_authority} • {r.regulation_name}
-              </div>
-              {r.official_document_ref && (
-                <div className="mt-1 font-mono-tech text-[11px] text-indigo-300">{r.official_document_ref}</div>
-              )}
-            </button>
-          ))}
-        </div>
+        <Card className="lg:col-span-7 overflow-hidden p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]">
+                <tr>
+                  <th className="px-3 py-2.5">Rule</th>
+                  <th className="px-3 py-2.5">Authority &amp; Clause</th>
+                  <th className="px-3 py-2.5">Effective</th>
+                  <th className="px-3 py-2.5">Status</th>
+                  <th className="px-3 py-2.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {rules.map((r) => (
+                  <tr
+                    key={r.id}
+                    className={selectedRule?.id === r.id ? 'bg-sky-500/10' : 'hover:bg-slate-800/30'}
+                  >
+                    <td className="px-3 py-2.5">
+                      <div className="font-mono-tech text-[11px] text-sky-400">{r.rule_code}</div>
+                      <div className="font-medium text-[var(--text-primary)]">{r.title}</div>
+                    </td>
+                    <td className="px-3 py-2.5 text-[var(--text-secondary)]">
+                      <div>{r.government_authority}</div>
+                      <div className="text-[11px]">{r.clause_reference}</div>
+                    </td>
+                    <td className="px-3 py-2.5 font-mono-tech text-[11px] text-[var(--text-secondary)]">
+                      {r.effective_date || 'N/A'}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <Badge tone={r.human_review_status === 'quarantined' ? 'danger' : r.verification_status === 'verified' ? 'success' : 'warning'}>
+                        {r.human_review_status === 'quarantined' ? 'QUARANTINED' : r.verification_status.toUpperCase()}
+                      </Badge>
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRule(r)}
+                        className="text-sky-400 hover:underline font-medium cursor-pointer"
+                      >
+                        View Regulation
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
 
         <Card className="lg:col-span-5 space-y-4 h-fit sticky top-20">
           {selectedRule ? (

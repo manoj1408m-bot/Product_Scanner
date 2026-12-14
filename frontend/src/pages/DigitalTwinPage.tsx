@@ -88,9 +88,10 @@ export const DigitalTwinPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="font-display text-2xl font-bold">Interactive 3D Product Digital Twin</h1>
+          <span className="font-mono-tech text-[11px] uppercase tracking-wider text-sky-400">NIYAM 360</span>
+          <h1 className="font-display text-2xl sm:text-[28px] font-semibold">Product Digital Twin</h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            Approximate visual representation mapping captured package surfaces & color-coded compliance evidence.
+            Inspect captured package surfaces and field-level compliance annotations by face.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

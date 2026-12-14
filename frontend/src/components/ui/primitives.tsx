@@ -3,20 +3,20 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn, formatStatusLabel, statusColorClasses } from '@/lib/utils'
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:pointer-events-none disabled:opacity-50 cursor-pointer',
+  'inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:pointer-events-none disabled:opacity-50 cursor-pointer',
   {
     variants: {
       variant: {
-        primary: 'bg-sky-500 text-slate-950 hover:bg-sky-400 shadow-sm shadow-sky-500/20',
-        secondary: 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/30',
+        primary: 'bg-sky-500 text-slate-950 hover:bg-sky-400',
+        secondary: 'bg-[var(--bg-secondary)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-sky-500/50',
         outline: 'border border-[var(--border-subtle)] bg-transparent hover:bg-slate-800/40 text-[var(--text-primary)]',
         ghost: 'bg-transparent hover:bg-slate-800/40 text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
         danger: 'bg-rose-500/15 text-rose-400 border border-rose-500/30 hover:bg-rose-500/25',
       },
       size: {
         sm: 'h-8 px-3 text-xs',
-        md: 'h-10 px-4',
-        lg: 'h-11 px-6 text-base',
+        md: 'h-9 px-4 text-sm',
+        lg: 'h-10 px-5 text-sm',
       },
     },
     defaultVariants: {
@@ -35,7 +35,7 @@ export const Button: React.FC<ButtonProps> = ({ className, variant, size, ...pro
 )
 
 export const Card: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ className, ...props }) => (
-  <div className={cn('card-surface rounded-xl p-5 shadow-sm', className)} {...props} />
+  <div className={cn('card-surface rounded-lg p-5', className)} {...props} />
 )
 
 export const Badge: React.FC<React.HTMLAttributes<HTMLSpanElement> & { tone?: 'info' | 'success' | 'warning' | 'danger' | 'neutral' }> = ({
@@ -44,16 +44,16 @@ export const Badge: React.FC<React.HTMLAttributes<HTMLSpanElement> & { tone?: 'i
   ...props
 }) => {
   const tones = {
-    info: 'bg-sky-500/15 text-sky-400 border-sky-500/30',
-    success: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-    warning: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-    danger: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
-    neutral: 'bg-slate-500/15 text-slate-300 border-slate-500/30',
+    info: 'bg-sky-500/10 text-sky-400 border-sky-500/25',
+    success: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25',
+    warning: 'bg-amber-500/10 text-amber-400 border-amber-500/25',
+    danger: 'bg-rose-500/10 text-rose-400 border-rose-500/25',
+    neutral: 'bg-slate-500/10 text-slate-300 border-slate-500/25',
   }
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium',
+        'inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium',
         tones[tone],
         className,
       )}
@@ -65,7 +65,7 @@ export const Badge: React.FC<React.HTMLAttributes<HTMLSpanElement> & { tone?: 'i
 export const StatusBadge: React.FC<{ status?: string; className?: string }> = ({ status, className }) => (
   <span
     className={cn(
-      'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium',
+      'inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold tracking-wide',
       statusColorClasses(status),
       className,
     )}
